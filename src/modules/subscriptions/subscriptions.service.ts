@@ -71,6 +71,15 @@ export class SubscriptionsService {
     try {
       const stripeCustomerId = await this.ensureStripeCustomer(userId, current?.stripe_customer_id ?? null);
       const frontendUrl = this.configService.getOrThrow<string>('FRONTEND_URL').replace(/\/$/, '');
+      const subscriptionData: Stripe.Checkout.SessionCreateParams.SubscriptionData = {
+        metadata: { user_id: userId },
+      };
+
+      // Stripe exige no mínimo 1 dia de trial. Com 0, o campo é omitido e a
+      // cobrança começa imediatamente (útil para testes locais).
+      if (this.stripeService.trialPeriodDays > 0) {
+        subscriptionData.trial_period_days = this.stripeService.trialPeriodDays;
+      }
 
       const session = await this.stripeService.createCheckoutSession(
         {
@@ -78,10 +87,7 @@ export class SubscriptionsService {
           customer: stripeCustomerId,
           client_reference_id: userId,
           line_items: [{ price: this.stripeService.priceIdMonthly, quantity: 1 }],
-          subscription_data: {
-            trial_period_days: this.stripeService.trialPeriodDays,
-            metadata: { user_id: userId },
-          },
+          subscription_data: subscriptionData,
           allow_promotion_codes: true,
           success_url: `${frontendUrl}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${frontendUrl}/dashboard?checkout=canceled`,

@@ -315,7 +315,7 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | `STRIPE_SECRET_KEY`        | Chave secreta da API do Stripe (somente no backend)        | -                        |
 | `STRIPE_WEBHOOK_SECRET`    | Segredo usado para validar a assinatura dos webhooks       | -                        |
 | `STRIPE_PRICE_ID_MONTHLY`  | ID do Price recorrente mensal criado no Stripe             | -                        |
-| `STRIPE_TRIAL_DAYS`        | Dias de teste gratuito concedidos na primeira assinatura   | `7`                      |
+| `STRIPE_TRIAL_DAYS`        | Dias de teste gratuito concedidos na primeira assinatura (`0` = sem trial) | `7` |
 | **Shopee**                 |
 | `SHOPEE_PARTNER_ID`        | ID do parceiro na API Shopee                               | -                        |
 | `SHOPEE_PARTNER_KEY`       | Chave do parceiro na API Shopee                            | -                        |

@@ -187,6 +187,19 @@ describe('SubscriptionsService', () => {
       expect(repository.saveCheckoutSession).toHaveBeenCalledWith('user-1', 'cs_test_123');
     });
 
+    it('deve omitir trial_period_days quando STRIPE_TRIAL_DAYS é 0', async () => {
+      stripeService.trialPeriodDays = 0;
+
+      await service.createCheckoutSession('user-1');
+
+      expect(stripeService.createCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subscription_data: { metadata: { user_id: 'user-1' } },
+        }),
+        undefined,
+      );
+    });
+
     it('deve bloquear portal quando o usuário ainda não possui customer', async () => {
       await expect(service.createPortalSession('user-1')).rejects.toThrow(BadRequestException);
       expect(stripeService.createBillingPortalSession).not.toHaveBeenCalled();
