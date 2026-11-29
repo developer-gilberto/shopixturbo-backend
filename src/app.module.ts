@@ -14,6 +14,7 @@ import { OrdersReportModule } from './modules/orders-report/orders-report.module
 import { ProductsModule } from './modules/products/products.module';
 import { ProductsSyncModule } from './modules/products-sync/products-sync.module';
 import { ShopsModule } from './modules/shops/shops.module';
+import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { UsersModule } from './modules/users/users.module';
     AuthModule,
     OrdersModule,
     OrdersReportModule,
+    SubscriptionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

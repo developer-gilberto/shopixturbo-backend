@@ -46,6 +46,12 @@ export const envSchema = z.object({
   SHOPEE_AUTH_PARTNER_HOST: z.string().min(1),
   REDIRECT_URL: z.url().min(1),
 
+  // Stripe
+  STRIPE_SECRET_KEY: z.string().min(1),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1),
+  STRIPE_PRICE_ID_MONTHLY: z.string().min(1),
+  STRIPE_TRIAL_DAYS: z.coerce.number().int().min(0).default(7),
+
   // Shopee paths
   AUTHORIZATION_URL_PATH: z.string().min(1),
   GET_ACCESS_TOKEN_PATH: z.string().min(1),

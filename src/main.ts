@@ -8,7 +8,7 @@ import { AppModule } from './app.module';
 import { Env } from './configs/env.schema';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const configService = app.get(ConfigService<Env>);
 
   const frontendUrl = configService.getOrThrow<string>('FRONTEND_URL');

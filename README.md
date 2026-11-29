@@ -61,6 +61,7 @@ ShopixTurbo Backend é uma API RESTful desenvolvida com NestJS para integração
 ### Funcionalidades Principais
 
 - **Autenticação de Usuários**: Registro, login com JWT e verificação de e-mail
+- **Assinaturas com Stripe**: Checkout mensal, 7 dias de teste gratuito, Customer Portal e webhooks assinados
 - **Gestão de Usuários**: CRUD completo com proteção por roles
 - **Integração Shopee**: Autorização de loja, gerenciamento de tokens, consulta de informações
 - **Gestão de Produtos**: Listagem, informações detalhadas, sincronização e cadastro de preço de custo/impostos com a Shopee
@@ -138,6 +139,7 @@ shopixturbo-backend/
 │   │   ├── products/               # Módulo de produtos (custo e impostos)
 │   │   ├── products-sync/          # Módulo de sincronização de produtos
 │   │   ├── orders-report/          # Relatório de custos e lucros dos pedidos
+│   │   ├── subscriptions/          # Assinaturas, checkout, portal e webhook Stripe
 │   │   └── integrations/           # Módulo de integrações
 │   └── generated/                  # Cliente Prisma gerado
 ├── test/                           # Testes E2E
@@ -249,6 +251,12 @@ SMTP_PORT=1025
 SMTP_USER=
 SMTP_PASS=
 
+# Stripe
+STRIPE_SECRET_KEY=sk_test_mock_secret_key
+STRIPE_WEBHOOK_SECRET=whsec_mock_webhook_secret
+STRIPE_PRICE_ID_MONTHLY=price_mock_monthly
+STRIPE_TRIAL_DAYS=7
+
 # Shopee
 SHOPEE_PARTNER_ID=123456
 SHOPEE_PARTNER_KEY=mock-partner-key-for-testing
@@ -303,6 +311,11 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | `SMTP_PORT`                | Porta do servidor SMTP                                     | `1025`                   |
 | `SMTP_USER`                | Usuário do SMTP                                            | -                        |
 | `SMTP_PASS`                | Senha do SMTP                                              | -                        |
+| **Stripe**                 |
+| `STRIPE_SECRET_KEY`        | Chave secreta da API do Stripe (somente no backend)        | -                        |
+| `STRIPE_WEBHOOK_SECRET`    | Segredo usado para validar a assinatura dos webhooks       | -                        |
+| `STRIPE_PRICE_ID_MONTHLY`  | ID do Price recorrente mensal criado no Stripe             | -                        |
+| `STRIPE_TRIAL_DAYS`        | Dias de teste gratuito concedidos na primeira assinatura   | `7`                      |
 | **Shopee**                 |
 | `SHOPEE_PARTNER_ID`        | ID do parceiro na API Shopee                               | -                        |
 | `SHOPEE_PARTNER_KEY`       | Chave do parceiro na API Shopee                            | -                        |
@@ -368,6 +381,17 @@ Todos os endpoints possuem **descrições** e **exemplos de request/response** (
 | Método | Endpoint          | Descrição            | Auth      |
 | ------ | ----------------- | -------------------- | --------- |
 | GET    | `/users/:user_id` | Obter usuário por ID | Sim (JWT) |
+
+#### Assinaturas (`/api/v1/subscriptions`)
+
+| Método | Endpoint                | Descrição                                                  | Auth               |
+| ------ | ----------------------- | ---------------------------------------------------------- | ------------------ |
+| GET    | `/subscriptions/me`     | Status da assinatura do usuário autenticado                | Sim (JWT)          |
+| POST   | `/subscriptions/checkout-session` | Cria sessão do Stripe Checkout com 7 dias de teste | Sim (JWT)          |
+| POST   | `/subscriptions/portal-session`   | Cria sessão do Customer Portal                    | Sim (JWT)          |
+| POST   | `/subscriptions/webhook`          | Recebe eventos assinados do Stripe                | Não (Stripe-Signature) |
+
+O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o acesso está liberado. `PAST_DUE`, `CANCELED`, `UNPAID`, `INCOMPLETE`, `INCOMPLETE_EXPIRED`, `PAUSED` e `NONE` bloqueiam o uso no frontend. O cancelamento feito no Customer Portal é agendado para o fim do período (`cancel_at_period_end`), e o acesso só é revogado quando o Stripe envia `customer.subscription.deleted`.
 
 #### Health Check
 
