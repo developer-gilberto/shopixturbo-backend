@@ -56,43 +56,44 @@ Este projeto utiliza **OpenCode** com agentes e skills especializados:
 
 ## Sobre o Projeto
 
-ShopixTurbo Backend é uma API RESTful desenvolvida com NestJS para integração e consumo da API oficial da Shopee. O projeto foi arquitetado para suportar múltiplos marketplaces no futuro, oferecendo uma camada de abstração robusta para operações de e-commerce.
+ShopixTurbo Backend é uma API RESTful desenvolvida com NestJS para integração e consumo da API oficial da Shopee. O projeto foi arquitetado para suportar múltiplos marketplaces no futuro, oferecendo uma camada de abstração robusta para operações de e-commerce. Além da integração com a Shopee, a API inclui autenticação de usuários, assinaturas recorrentes via Stripe e geração de relatórios de custos e lucros.
 
 ### Funcionalidades Principais
 
 - **Autenticação de Usuários**: Registro, login com JWT e verificação de e-mail
-- **Assinaturas com Stripe**: Checkout mensal, 7 dias de teste gratuito, Customer Portal e webhooks assinados
-- **Gestão de Usuários**: CRUD completo com proteção por roles
-- **Integração Shopee**: Autorização de loja, gerenciamento de tokens, consulta de informações
-- **Gestão de Produtos**: Listagem, informações detalhadas, sincronização e cadastro de preço de custo/impostos com a Shopee
-- **Gestão de Pedidos**: Consulta de pedidos e detalhes de pagamento/escrow (get_escrow_detail_batch)
+- **Assinaturas com Stripe**: Checkout mensal, período de teste configurável (`STRIPE_TRIAL_DAYS`), Customer Portal e webhooks assinados com idempotência
+- **Gestão de Usuários**: Consulta de usuário por ID com autenticação JWT
+- **Integração Shopee**: Autorização de loja, gerenciamento e renovação automática de tokens, consulta de informações e sincronização de produtos após a autorização
+- **Gestão de Produtos**: Listagem, informações detalhadas, sincronização e atualização de preço de custo/impostos no catálogo interno
+- **Gestão de Pedidos**: Consulta de pedidos e detalhes de pagamento/escrow (`get_escrow_detail_batch`)
 - **Relatório de Custos e Lucros**: Cruzamento dos dados financeiros da Shopee com o preço de custo e impostos do governo armazenados no catálogo interno, gerando relatório completo de receita, custo, lucro líquido e margem por pedido/item
 - **Envio de E-mails**: Sistema de filas com BullMQ para envio assíncrono via API do Mailtrap, com fallback para SMTP local (Mailpit)
 - **Documentação API**: Swagger/OpenAPI integrado com autenticação, com descrições e exemplos de request/response em todos os endpoints
-- **Validação de Dados**: Pipes globais de validação com class-validator
-- **Queue System**: Processamento assíncrono de tarefas com Redis
-- **Rate Limiting**: Serviço global de limitação de requisições (`RateLimitService`)
-- **Cache**: Redis para caching de tokens e dados frequentemente acessados
+- **Validação de Dados**: Pipe global de validação com class-validator e validação de variáveis de ambiente com Zod
+- **Queue System**: Processamento assíncrono de tarefas com Redis + BullMQ (e-mail e sincronização automática de produtos)
+- **Rate Limiting**: Controle de requisições à API da Shopee durante a sincronização (`RateLimitService`)
+- **Cache**: Redis para cache de usuário, tokens Shopee, dados completos da loja e controle de rate limit
 
 ---
 
 ## Tecnologias
 
-| Categoria       | Tecnologia      | Versão          |
-| --------------- | --------------- | --------------- |
-| Framework       | NestJS          | ^11.0.1         |
-| Linguagem       | TypeScript      | ^5.7.3          |
-| Banco de Dados  | PostgreSQL      | 18              |
-| ORM             | Prisma          | ^7.5.0          |
-| Fila/Cache      | Redis + BullMQ  | 7               |
-| Documentação    | Swagger/OpenAPI | @nestjs/swagger |
-| E-mail          | Nodemailer + Mailtrap | ^8.0.3 + ^4.10.0 |
-| Autenticação    | JWT             | @nestjs/jwt     |
-| Validação       | class-validator | Latest          |
-| Segurança       | Helmet          | ^8.1.0          |
-| Linting         | Biome           | 2.4.5           |
-| Testes          | Jest            | ^30.0.0         |
-| Package Manager | pnpm            | 10.30.3         |
+| Categoria       | Tecnologia             | Versão                    |
+| --------------- | ---------------------- | ------------------------- |
+| Framework       | NestJS                 | ^11.0.1                   |
+| Linguagem       | TypeScript             | ^5.7.3                    |
+| Banco de Dados  | PostgreSQL             | 18                        |
+| ORM             | Prisma                 | ^7.5.0                    |
+| Fila/Cache      | Redis + BullMQ         | Redis 7 / BullMQ ^5.71.0  |
+| Pagamentos      | Stripe                 | ^23.2.0                   |
+| Documentação    | Swagger/OpenAPI        | @nestjs/swagger ^11.2.6   |
+| E-mail          | Nodemailer + Mailtrap  | ^8.0.3 + ^4.10.0          |
+| Autenticação    | JWT                    | @nestjs/jwt ^11.0.2       |
+| Validação       | class-validator + Zod  | ^0.15.1 + ^4.3.6          |
+| Segurança       | Helmet                 | ^8.1.0                    |
+| Linting         | Biome                  | 2.4.5                     |
+| Testes          | Jest                   | ^30.0.0                   |
+| Package Manager | pnpm                   | lockfile v9               |
 
 ---
 
@@ -126,10 +127,11 @@ shopixturbo-backend/
 │   ├── common/                     # Utilitários compartilhados
 │   │   ├── decorators/             # Decorators (@CurrentUser, etc)
 │   │   ├── guards/                 # Guards (JwtAuthGuard)
+│   │   ├── pipes/                  # Pipes (DateRangeValidationPipe)
 │   │   ├── types/                  # Types (TokenPayload)
 │   │   ├── services/               # Serviços globais
 │   │   │   └── rate-limit/         # Rate limiting da API
-│   │   └── encryption/             # Utilitários de criptografia
+│   │   └── encryption/             # Criptografia AES-256-GCM (tokens/state)
 │   ├── modules/                    # Módulos de features
 │   │   ├── auth/                   # Módulo de autenticação
 │   │   ├── users/                  # Módulo de usuários
@@ -140,7 +142,11 @@ shopixturbo-backend/
 │   │   ├── products-sync/          # Módulo de sincronização de produtos
 │   │   ├── orders-report/          # Relatório de custos e lucros dos pedidos
 │   │   ├── subscriptions/          # Assinaturas, checkout, portal e webhook Stripe
+│   │   │   ├── stripe.service.ts   # Cliente e operações da API do Stripe
+│   │   │   └── subscriptions.*     # Controller, service, repository, DTOs e types
 │   │   └── integrations/           # Módulo de integrações
+│   │       └── shopee/             # Autenticação, tokens e chamadas à Shopee
+│   ├── utils/                      # Utilitários (intervalos de tempo)
 │   └── generated/                  # Cliente Prisma gerado
 ├── test/                           # Testes E2E
 ├── .env                            # Variáveis de ambiente
@@ -218,7 +224,9 @@ NODE_ENV=development
 SERVER_PORT=8000
 
 # URLs
-BASE_API_URL=http://localhost:8000/api/v1
+# BASE_API_URL é usada para montar o link de verificação de e-mail:
+# ${BASE_API_URL}/api/v1/auth/verify-email
+BASE_API_URL=http://localhost:8000
 FRONTEND_URL=http://localhost:3000
 
 # JWT
@@ -237,6 +245,7 @@ POSTGRES_DB=shopixturbo
 # Redis
 REDIS_URL=redis://localhost:6379
 REDIS_HOST=localhost
+REDIS_PASSWORD=12345678
 REDIS_PORT=6379
 
 # Email
@@ -260,7 +269,6 @@ STRIPE_TRIAL_DAYS=7
 # Shopee
 SHOPEE_PARTNER_ID=123456
 SHOPEE_PARTNER_KEY=mock-partner-key-for-testing
-SHOPEE_MAIN_ACCOUNT_ID=123456
 SHOPEE_AUTH_PARTNER_HOST=https://openplatform.sandbox.test-stable.shopee.sg
 REDIRECT_URL=frontend_url
 
@@ -286,8 +294,8 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | **Servidor**               |
 | `SERVER_PORT`              | Porta do servidor HTTP                                     | `8000`                   |
 | **URLs**                   |
-| `BASE_API_URL`             | URL base da API                                            | -                        |
-| `FRONTEND_URL`             | URL do frontend para CORS                                  | `http://localhost:3000`  |
+| `BASE_API_URL`             | URL base da API, usada nos links de e-mail (sem `/api/v1`) | -                        |
+| `FRONTEND_URL`             | URL do frontend para CORS e redirecionamentos              | `http://localhost:3000`  |
 | **JWT**                    |
 | `JWT_SECRET`               | Chave secreta para assinatura JWT (mín. 32 caracteres)     | -                        |
 | `JWT_EXPIRES_IN`           | Tempo de expiração do token JWT                            | `1d`                     |
@@ -299,8 +307,9 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | `POSTGRES_PASSWORD`        | Senha do PostgreSQL                                        | -                        |
 | `POSTGRES_DB`              | Nome do banco de dados                                     | -                        |
 | **Redis**                  |
-| `REDIS_URL`                | URL completa de conexão Redis                              | `redis://localhost:6379` |
-| `REDIS_HOST`               | Host do Redis                                              | `localhost`              |
+| `REDIS_URL`                | URL completa de conexão Redis (BullMQ)                     | `redis://localhost:6379` |
+| `REDIS_HOST`               | Host do Redis (cliente ioredis)                            | `localhost`              |
+| `REDIS_PASSWORD`           | Senha do Redis (obrigatória)                               | -                        |
 | `REDIS_PORT`               | Porta do Redis                                             | `6379`                   |
 | **Email**                  |
 | `MAILTRAP_TOKEN`           | Token da API do Mailtrap. Se preenchido, usa a API do Mailtrap em vez de SMTP | -                        |
@@ -319,7 +328,6 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | **Shopee**                 |
 | `SHOPEE_PARTNER_ID`        | ID do parceiro na API Shopee                               | -                        |
 | `SHOPEE_PARTNER_KEY`       | Chave do parceiro na API Shopee                            | -                        |
-| `SHOPEE_MAIN_ACCOUNT_ID`   | ID da conta principal Shopee                               | -                        |
 | `SHOPEE_AUTH_PARTNER_HOST` | Host de autenticação da Shopee                             | -                        |
 | `REDIRECT_URL`             | URL de redirecionamento após autenticação                  | -                        |
 | **Paths da API Shopee**    |
@@ -364,6 +372,8 @@ http://localhost:8000/api/v1/docs
 
 Todos os endpoints possuem **descrições** e **exemplos de request/response** (payloads realistas) mapeados via `@ApiProperty({ example })` nos DTOs e `@ApiResponse` nos controllers. Use o botão **Authorize** para testar endpoints autenticados.
 
+> **Prefixo das rotas:** todas as rotas da API usam `/api/v1`, com exceção do health check em `GET /`. Nos exemplos abaixo, o prefixo `/api/v1` é omitido nas tabelas por questões de legibilidade.
+
 ### Endpoints Principais
 
 #### Autenticação (`/api/v1/auth`)
@@ -376,6 +386,11 @@ Todos os endpoints possuem **descrições** e **exemplos de request/response** (
 | POST   | `/auth/resend-verification-email` | Reenviar e-mail de verificação | Não  |
 | GET    | `/auth/me`                        | Obter usuário autenticado      | Sim  |
 
+- `POST /auth/signup` cria o usuário e enfileira o e-mail de verificação.
+- `POST /auth/signin` exige e-mail verificado (`is_email_verified = true`) e retorna `{ "user_auth_token": "<jwt>" }`.
+- `GET /auth/verify-email` valida o token e redireciona (`303 See Other`) para `${FRONTEND_URL}/verification/email?status=...`, com `status` igual a `verified_email`, `invalid_token` ou `expired_token`.
+- `POST /auth/resend-verification-email` não revela se o e-mail existe, por segurança.
+
 #### Usuários (`/api/v1/users`)
 
 | Método | Endpoint          | Descrição            | Auth      |
@@ -384,14 +399,34 @@ Todos os endpoints possuem **descrições** e **exemplos de request/response** (
 
 #### Assinaturas (`/api/v1/subscriptions`)
 
-| Método | Endpoint                | Descrição                                                  | Auth               |
-| ------ | ----------------------- | ---------------------------------------------------------- | ------------------ |
-| GET    | `/subscriptions/me`     | Status da assinatura do usuário autenticado                | Sim (JWT)          |
-| POST   | `/subscriptions/checkout-session` | Cria sessão do Stripe Checkout com 7 dias de teste | Sim (JWT)          |
-| POST   | `/subscriptions/portal-session`   | Cria sessão do Customer Portal                    | Sim (JWT)          |
-| POST   | `/subscriptions/webhook`          | Recebe eventos assinados do Stripe                | Não (Stripe-Signature) |
+| Método | Endpoint                          | Descrição                                                        | Auth                   |
+| ------ | --------------------------------- | ---------------------------------------------------------------- | ---------------------- |
+| GET    | `/subscriptions/me`               | Status da assinatura do usuário autenticado                      | Sim (JWT)              |
+| POST   | `/subscriptions/checkout-session` | Cria sessão do Stripe Checkout (mensal, com trial configurável)  | Sim (JWT)              |
+| POST   | `/subscriptions/portal-session`   | Cria sessão do Customer Portal do Stripe                         | Sim (JWT)              |
+| POST   | `/subscriptions/webhook`          | Recebe e processa eventos assinados do Stripe                    | Não (`Stripe-Signature`) |
 
-O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o acesso está liberado. `PAST_DUE`, `CANCELED`, `UNPAID`, `INCOMPLETE`, `INCOMPLETE_EXPIRED`, `PAUSED` e `NONE` bloqueiam o uso no frontend. O cancelamento feito no Customer Portal é agendado para o fim do período (`cancel_at_period_end`), e o acesso só é revogado quando o Stripe envia `customer.subscription.deleted`.
+**Comportamento:**
+
+- `GET /subscriptions/me` retorna `status`, `plan`, `current_period_end`, `cancel_at_period_end` e `trial_end`. Quando o usuário ainda não possui registro, retorna `status: "NONE"` e os demais campos nulos.
+- Apenas os status `ACTIVE` e `TRIALING` liberam o acesso. `PAST_DUE`, `CANCELED`, `UNPAID`, `INCOMPLETE`, `INCOMPLETE_EXPIRED` e `PAUSED` bloqueiam o uso no frontend.
+- `POST /subscriptions/checkout-session` aceita um body opcional `{ "idempotency_key": "<uuid-v4>" }` para evitar sessões duplicadas em retries. Retorna `409 Conflict` se o usuário já tiver assinatura `ACTIVE` ou `TRIALING`.
+- O período de teste é definido por `STRIPE_TRIAL_DAYS` (`0` omite o trial e cobra imediatamente; o Stripe exige no mínimo 1 dia quando o campo é enviado).
+- O cancelamento feito no Customer Portal é agendado para o fim do período (`cancel_at_period_end`); o acesso só é revogado quando o Stripe envia `customer.subscription.deleted`.
+- O webhook valida a assinatura com `STRIPE_WEBHOOK_SECRET`, exige o corpo bruto (`rawBody`) e é idempotente via tabela `stripe_webhook_events` + timestamp do último evento processado (`last_event_created_at`).
+
+**Exemplo de checkout:**
+
+```bash
+curl -X POST http://localhost:8000/api/v1/subscriptions/checkout-session \
+  -H "Authorization: Bearer <seu_token_jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "d290f1ee-6c54-4b01-90e6-d701748f0851"
+  }'
+```
+
+A resposta contém `{ "url": "https://checkout.stripe.com/..." }` para redirecionar o usuário ao Stripe.
 
 #### Health Check
 
@@ -414,6 +449,9 @@ O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o ac
 | GET    | `/integration/shopee/auth-url`        | Obter URL de autenticação da Shopee    | Sim (JWT) |
 | GET    | `/integration/shopee/callback/access-token` | Callback para obter token de acesso | Sim (JWT) |
 
+- `GET /integration/shopee/auth-url` retorna `{ "auth_url": "..." }` para redirecionar o usuário à autorização da Shopee.
+- `GET /integration/shopee/callback/access-token` recebe `code` e `shop_id`, troca os tokens, cria/atualiza a loja, armazena os tokens criptografados, atualiza o cache e dispara a sincronização inicial de produtos.
+
 #### Produtos (`/api/v1/products`)
 
 | Método | Endpoint                       | Descrição                                          | Auth      |
@@ -424,11 +462,21 @@ O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o ac
 | GET    | `/products/:shop_id`           | Obter dados de um produto específico (`?product_id=`) | Sim (JWT) |
 | PATCH  | `/products/cost-taxes/:shop_id` | Atualizar custo e impostos de um lote de produtos | Sim (JWT) |
 
+**Parâmetros de consulta:**
+
+- `GET /products/list/:shop_id`: `offset` (padrão `0`), `page_size` (padrão `100`, máximo `100`), `update_time_from`/`update_time_to` (timestamps Unix em segundos) e `item_status` (`NORMAL`, `BANNED`, `UNLIST`, `REVIEWING`, `SELLER_DELETE`, `SHOPEE_DELETE`).
+- `GET /products/info/:shop_id`: `item_id_list` como lista separada por vírgula (máximo `50` IDs).
+- `GET /products/full/:shop_id`: `offset` e `page_size` (máximo `100`).
+- `GET /products/:shop_id`: `product_id` obrigatório (UUID interno ou `external_id` da Shopee).
+- `PATCH /products/cost-taxes/:shop_id`: body `{ "products": [{ "id", "cost_price_cents", "government_taxes" }] }` com no máximo `100` produtos por requisição.
+
 #### Sincronização (`/api/v1/sync/products`)
 
-| Método | Endpoint                  | Descrição                       | Auth      |
-| ------ | -------------------------- | ------------------------------- | --------- |
-| POST   | `/sync/products/:shop_id`  | Sincronizar produtos da loja    | Sim (JWT) |
+| Método | Endpoint                  | Descrição                              | Auth      |
+| ------ | ------------------------- | -------------------------------------- | --------- |
+| POST   | `/sync/products/:shop_id` | Sincronizar produtos da loja (manual)  | Sim (JWT) |
+
+A sincronização automática também é disparada após o callback de autorização da Shopee, via fila BullMQ (`products-sync`). O endpoint manual executa a sincronização de forma síncrona e retorna `shop`, `latest_sync`, `products_inserted` e `products_updated`. Aceita `update_time_from` e `update_time_to` (timestamps Unix em segundos) como filtros opcionais.
 
 #### Pedidos (`/api/v1/orders`)
 
@@ -437,6 +485,11 @@ O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o ac
 | GET    | `/orders/list/:shop_id`    | Listar pedidos da loja com paginação e filtros            | Sim (JWT) |
 | GET    | `/orders/details/:shop_id` | Retornar detalhes de pedidos específicos                  | Sim (JWT) |
 
+**Parâmetros de consulta:**
+
+- `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status`, `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `15`) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
+- `GET /orders/details/:shop_id`: `order_id_list` como lista separada por vírgula (máximo `50` IDs).
+
 #### Relatórios (`/api/v1/report`)
 
 | Método | Endpoint                                              | Descrição                                  | Auth      |
@@ -444,14 +497,19 @@ O status retornado por `/subscriptions/me` é `ACTIVE` ou `TRIALING` quando o ac
 | GET    | `/report/orders/:shop_id`                             | Relatório completo de custos e lucros dos pedidos (usa `get_escrow_detail_batch` da Shopee + preço de custo/impostos do catálogo interno) | Sim (JWT) |
 | GET    | `/report/orders/payment/escrow_detail_batch/:shop_id` | Detalhes de pagamento/escrow em lote da Shopee para os pedidos informados | Sim (JWT) |
 
+**Parâmetros de consulta:**
+
+- `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`.
+- `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
+
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:
-- O **resumo** (`summary`) agrega 4 pedidos com: receita total (`total_revenue`), frete (`total_shipping`), comissão da Shopee (`total_shopee_commission`), custo de aquisição dos itens (`total_items_cost`), impostos (`total_government_taxes`), custo total (`total_cost`), lucro líquido (`total_net_profit`) e margem geral (`overall_margin_percent`).
+- O **resumo** (`summary`) agrega os pedidos retornados com: total de pedidos (`total_orders`), receita total (`total_revenue`), frete (`total_shipping`), comissão da Shopee (`total_shopee_commission`), custo de aquisição dos itens (`total_items_cost`), impostos (`total_government_taxes`), custo total (`total_cost`), lucro líquido (`total_net_profit`) e margem geral (`overall_margin_percent`).
 - **Receita** (`total_amount`, `shipping_paid_by_seller`, `unit_price`, `revenue`): `total_amount` é a soma de `unit_price × quantity` dos itens (sem frete); demais campos vêm dos dados financeiros da Shopee.
 - **Frete pago pelo vendedor** (`shipping_paid_by_seller`) calculado como `actual_shipping_fee - buyer_paid_shipping_fee - shopee_shipping_rebate - shipping_fee_discount_from_3pl`.
 - **Comissão da Shopee** (`shopee_commission`) vinda de `commission_fee` dos dados financeiros da Shopee.
 - **Custo dos itens** (`items_cost`) = soma de `unit_cost × quantity` (sem impostos, sem frete) obtidos do catálogo interno; `total_cost` = `items_cost` + `total_government_taxes` + `shipping_paid_by_seller`. Impostos do governo: `unit_government_taxes` unitário e `total_government_taxes` por item no pedido (campos `cost_price_cents` e `government_taxes` do catálogo).
 - **Lucro líquido** (`net_profit_margin`) e **margem** (`margin_percent` em percentual, `net_profit_margin` em dinheiro) calculados pela diferença entre receita e custo.
-- Flags de integridade: `is_matched_to_product`, `has_partial_cost_data`, `orders_with_missing_cost_data` e `unmatched_item_skus` para sinalizar itens sem custo cadastrado ou não encontrados no catálogo.
+- Flags de integridade: `is_matched_to_product`, `has_partial_cost_data`, `orders_with_missing_cost_data`, `products_with_missing_cost_data` e `unmatched_item_skus` para sinalizar itens sem custo cadastrado ou não encontrados no catálogo.
 
 ### Exemplo de Uso
 
@@ -500,12 +558,14 @@ O projeto utiliza Prisma ORM com PostgreSQL. O schema define os seguintes modelo
 | Modelo                 | Descrição                                              | Tabela                  |
 | ---------------------- | ------------------------------------------------------ | ----------------------- |
 | `User`                 | Usuários da plataforma                                 | `users`                 |
+| `Subscription`         | Assinatura Stripe do usuário (status, cliente, preços, trial e período atual) | `subscriptions` |
+| `StripeWebhookEvent`   | Registro idempotente dos eventos recebidos do Stripe    | `stripe_webhook_events` |
 | `Shop`                 | Lojas conectadas (Shopee, Amazon, Mercado Livre)       | `shops`                 |
 | `MarketplaceToken`     | Tokens de acesso/refresh criptografados por loja       | `marketplace_tokens`    |
 | `Product`              | Produtos do catálogo interno (custo, impostos, estoque)| `products`              |
 | `ProductsSyncControl`  | Controle de sincronização de produtos por loja         | `products_sync_control` |
 
-**Enums:** `UserRole` (USER, ADMIN), `ShopStatus` (NORMAL, BANNED, FROZEN), `MarketplaceType` (SHOPEE, MERCADO_LIVRE, AMAZON), `SyncStatus` (PENDING, RUNNING, COMPLETED, FAILED), `SyncType` (FULL, INCREMENTAL).
+**Enums:** `UserRole` (USER, ADMIN), `SubscriptionStatus` (INCOMPLETE, INCOMPLETE_EXPIRED, TRIALING, ACTIVE, PAST_DUE, CANCELED, UNPAID, PAUSED), `ShopStatus` (NORMAL, BANNED, FROZEN), `MarketplaceType` (SHOPEE, MERCADO_LIVRE, AMAZON), `SyncStatus` (PENDING, RUNNING, COMPLETED, FAILED), `SyncType` (FULL, INCREMENTAL).
 
 Todos os nomes de tabelas e colunas usam **snake_case** no banco de dados.
 
@@ -524,7 +584,8 @@ model User {
   created_at                          DateTime  @default(now())
   updated_at                          DateTime  @updatedAt
 
-  shops Shop[]
+  shops        Shop[]
+  subscription Subscription?
 
   @@map("users")
 }
@@ -534,6 +595,33 @@ enum UserRole {
   ADMIN
 }
 ```
+
+Exemplo do modelo `Subscription`:
+
+```prisma
+model Subscription {
+  id                         String             @id @default(uuid())
+  user_id                    String             @unique
+  stripe_customer_id         String?
+  stripe_subscription_id     String?            @unique
+  stripe_checkout_session_id String?            @unique
+  stripe_price_id            String?
+  status                     SubscriptionStatus @default(INCOMPLETE)
+  current_period_end         DateTime?
+  cancel_at_period_end       Boolean            @default(false)
+  trial_end                  DateTime?
+  last_event_created_at      DateTime?
+  created_at                 DateTime           @default(now())
+  updated_at                 DateTime           @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([stripe_customer_id])
+  @@map("subscriptions")
+}
+```
+
+> A tabela `stripe_webhook_events` usa o `id` do evento do Stripe como chave primária. O campo `processed` indica se o evento já foi aplicado; eventos com `last_event_created_at` anterior ao registro atual são ignorados para evitar regressão de status por entrega fora de ordem.
 
 ### Migrations
 
@@ -557,11 +645,14 @@ npx prisma migrate reset
 
 O `docker-compose.yaml` inclui:
 
-| Serviço    | Imagem          | Portas     | Propósito                 |
-| ---------- | --------------- | ---------- | ------------------------- |
-| `postgres` | postgres:18     | 5432       | Banco de dados            |
-| `redis`    | redis:7-alpine  | 6379       | Fila e Cache              |
-| `mailpit`  | axllent/mailpit | 1025, 8025 | Servidor SMTP local (Mailpit) para testes — fallback quando `MAILTRAP_TOKEN` está vazio |
+| Serviço        | Imagem                 | Portas     | Propósito                 |
+| -------------- | ---------------------- | ---------- | ------------------------- |
+| `postgres`     | postgres:18            | 5432       | Banco de dados            |
+| `redis`        | redis:7-alpine         | 6379       | Fila e Cache              |
+| `redisinsight` | redis/redisinsight     | 5540       | Interface web do Redis    |
+| `mailpit`      | axllent/mailpit        | 1025, 8025 | Servidor SMTP local (Mailpit) para testes — fallback quando `MAILTRAP_TOKEN` está vazio |
+
+> O cliente ioredis envia `REDIS_PASSWORD` em toda conexão (variável obrigatória no `env.schema.ts`). O serviço `redis` do `docker-compose.yaml` atual não define `requirepass`; para usar o Compose com autenticação, configure a senha no serviço (ex.: `command: redis-server --requirepass $REDIS_PASSWORD`) e use o mesmo valor no `.env`.
 
 ---
 
@@ -569,19 +660,22 @@ O `docker-compose.yaml` inclui:
 
 ### BullMQ Integration
 
-O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas:
+O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 
-**Mail Queue** (`mail.queue`):
+**Mail Queue** (`mail`):
 
+- **Job:** `send-verification-email`
 - **Produtor** (`mail.producer.ts`): Adiciona jobs de e-mail à fila
 - **Processador** (`mail.processor.ts`): Processa os jobs de envio de e-mail
 - O envio é feito pelo `MailService` via **API do Mailtrap** quando `MAILTRAP_TOKEN` está definido; caso contrário, usa **SMTP local (Mailpit)** como fallback. O remetente é definido por `MAIL_FROM`/`MAIL_FROM_NAME` (padrão `ShopixTurbo <hello@demomailtrap.co>`).
 
-**Products Sync Queue** (`products-sync.queue`):
+**Products Sync Queue** (`products-sync`):
 
-- **Produtor** (`products-sync.producer.ts`): Adiciona jobs de sincronização de produtos à fila
-- **Processador** (`products-sync.processor.ts`): Processa a sincronização de produtos da loja
+- **Job:** `products-sync-job`
+- **Produtor** (`products-sync.producer.ts`): enfileira a sincronização automática após o callback de autorização da Shopee
+- **Processador** (`products-sync.processor.ts`): processa a sincronização com concorrência `5`
 - Cada job é identificado por `products-sync-shop-{shopId}-user-{userId}` (idempotente)
+- O endpoint manual `POST /sync/products/:shop_id` executa a sincronização de forma síncrona, sem passar pela fila
 
 **Configurações:**
 
@@ -589,6 +683,19 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas:
 - Backoff: Exponencial (delay de 2s)
 - Remove on complete: Sim
 - Remove on fail: Não
+
+### Cache Redis
+
+| Chave                                      | Conteúdo                         | TTL      |
+| ------------------------------------------ | -------------------------------- | -------- |
+| `user:me:{userId}`                         | Dados do usuário autenticado     | 5 min    |
+| `shopee:access_token:{userId}:{shopId}`    | Access token Shopee descriptografado | 3 horas |
+| `shopee:full_shop:{userId}:{shopId}`       | Dados completos da loja          | 1 hora   |
+| `rate_limit:{resource}:{shopId}:{janela}`  | Contador de requisições          | 2 s      |
+
+- O cache de usuário é invalidado quando os dados do usuário são atualizados.
+- O token Shopee é renovado automaticamente quando expira no banco e então armazenado no cache.
+- O `RateLimitService` usa `INCR` + `PEXPIRE` no Redis e é aplicado às chamadas da Shopee durante a sincronização (limite de `5` requisições a cada `2` segundos por loja).
 
 ---
 
@@ -616,19 +723,20 @@ pnpm run test:e2e
 ### Estrutura dos Testes
 
 - **Unitários**: Arquivos `*.spec.ts` junto aos módulos
-- **E2E**: Diretório `test/` com configuração em `jest-e2e.json`
+- **E2E**: Diretório `test/` com configuração em `jest-e2e.json` (atualmente cobrindo o health check da aplicação)
 
 ### Estado Atual da Cobertura
 
-O projeto conta com **36 suítes de teste e 215 testes**, cobrindo as principais camadas da aplicação:
+O projeto conta com **39 suítes de teste e 248 testes**, cobrindo as principais camadas da aplicação:
 
-- **Repositories**: testes com Prisma mockado para todos os módulos (orders, products, users, products-sync-control)
-- **Services**: lógica de negócio (orders, products, auth, shopee, shops, etc.)
+- **Repositories**: testes com Prisma mockado para todos os módulos (orders, products, users, subscriptions, shopee-token, products-sync-control)
+- **Services**: lógica de negócio (auth, users, shops, products, products-sync, orders, orders-report/calculator, subscriptions, rate-limit, encryption)
 - **Processors** (BullMQ): `mail.processor` e `products-sync.processor`
 - **Producers** (BullMQ): `mail.producer` e `products-sync.producer`
 - **Controllers**: validação de rotas HTTP
+- **Guards/Pipes**: `JwtAuthGuard`, `RateLimitService` e validações de DTOs
 
-A cobertura de código é de aproximadamente **84% de statements / 85% de lines**, com variação em branch e functions.
+A cobertura de código na última execução de `pnpm test:cov` foi de **81,39% de statements / 82,39% de lines / 73,66% de branches / 67,36% de functions** (considerando todo o diretório `src`).
 
 ---
 
@@ -646,7 +754,9 @@ A cobertura de código é de aproximadamente **84% de statements / 85% de lines*
 | `pnpm run test`            | Executa testes unitários       |
 | `pnpm run test:watch`      | Executa testes em watch mode   |
 | `pnpm run test:cov`        | Executa testes com cobertura   |
+| `pnpm run test:debug`      | Executa testes em modo debug   |
 | `pnpm run test:e2e`        | Executa testes E2E             |
+| `pnpm run compodoc`        | Gera documentação com Compodoc |
 | `pnpm run prisma:generate` | Gera cliente Prisma            |
 | `pnpm run prisma:migrate`  | Executa migrations             |
 
@@ -657,12 +767,15 @@ A cobertura de código é de aproximadamente **84% de statements / 85% de lines*
 O projeto implementa múltiplas camadas de segurança:
 
 1. **Helmet**: Headers HTTP de segurança
-2. **CORS**: Configurado para permitir apenas origens do frontend
-3. **JWT Authentication**: Validação de tokens Bearer
+2. **CORS**: Origem controlada por `FRONTEND_URL`, com credenciais habilitadas
+3. **JWT Authentication**: Validação de tokens Bearer via `JwtAuthGuard`
 4. **Password Hashing**: bcrypt com 12 rounds de salt
-5. **Email Tokens**: Tokens hash com SHA256
-6. **Validation Pipes**: Validação global de payloads de requisição
-7. **Rate Limiting**: Limitação de requisições via `RateLimitModule` (serviço global) para proteção contra abuso
+5. **Email Tokens**: Tokens aleatórios de 32 bytes, persistidos como hash SHA-256 e com expiração de 30 minutos
+6. **Criptografia**: Tokens de marketplace e `state` OAuth criptografados com AES-256-GCM; o `state` expira em 15 minutos
+7. **Validation Pipes**: Validação global de payloads de requisição com class-validator e validação de env com Zod
+8. **Rate Limiting**: Controle de requisições à Shopee via `RateLimitService` (Redis) para evitar abuso e bloqueios por excesso de chamadas
+9. **Stripe Webhooks**: Validação de assinatura com `STRIPE_WEBHOOK_SECRET`, uso de `rawBody` e idempotência por evento
+10. **Idempotência**: Checkout com `idempotency_key` opcional e jobs de fila com `jobId` determinístico
 
 ---
 
@@ -682,6 +795,8 @@ pnpm run format
 
 ### Configuração Biome
 
+Principais configurações (o arquivo completo está em `biome.json`):
+
 ```json
 {
   "$schema": "https://biomejs.dev/schemas/2.4.5/schema.json",
@@ -690,14 +805,32 @@ pnpm run format
     "clientKind": "git",
     "useIgnoreFile": true
   },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "recommended": true,
+      "style": {
+        "useImportType": "off",
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        "noExplicitAny": "warn"
+      },
+      "correctness": {
+        "noUnusedImports": "error"
+      }
     }
   },
   "formatter": {
     "enabled": true,
+    "formatWithErrors": false,
     "indentStyle": "space",
     "indentWidth": 2,
     "lineWidth": 120
@@ -705,7 +838,11 @@ pnpm run format
   "javascript": {
     "formatter": {
       "quoteStyle": "single",
-      "trailingCommas": "es5"
+      "trailingCommas": "all",
+      "semicolons": "always"
+    },
+    "parser": {
+      "unsafeParameterDecoratorsEnabled": true
     }
   }
 }

@@ -27,6 +27,8 @@ Toda inteligência artificial ou desenvolvedor deve seguir estas diretrizes para
 - Prisma ORM
 - Redis
 - BullMQ
+- Stripe (assinaturas e pagamentos)
+- Mailtrap (API de e-mail) com fallback SMTP/Mailpit
 
 ---
 
@@ -113,11 +115,33 @@ Cada domínio deve conter:
 
 ---
 
+## 💳 Assinaturas e Pagamentos (Stripe)
+
+- A integração fica no módulo `subscriptions`
+- O acesso à aplicação é liberado apenas quando o status da assinatura é `ACTIVE` ou `TRIALING`
+- Status `PAST_DUE`, `CANCELED`, `UNPAID`, `INCOMPLETE`, `INCOMPLETE_EXPIRED`, `PAUSED` e `NONE` bloqueiam o acesso
+- O checkout mensal usa `STRIPE_PRICE_ID_MONTHLY` e trial configurável via `STRIPE_TRIAL_DAYS`
+  - `STRIPE_TRIAL_DAYS=0` omite o campo `trial_period_days`; o Stripe exige no mínimo 1 dia quando o campo é enviado
+- O checkout aceita `idempotency_key` opcional para evitar sessões duplicadas em retries
+- Webhooks do Stripe:
+  - exigem `rawBody` e o header `Stripe-Signature`
+  - a assinatura DEVE ser validada com `STRIPE_WEBHOOK_SECRET`
+  - o processamento DEVE ser idempotente via `StripeWebhookEvent` (`id` do evento como chave única)
+  - eventos fora de ordem não podem regredir o status: comparar `last_event_created_at`
+- Nunca confiar no status de assinatura enviado pelo cliente
+- Nunca expor `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ou IDs internos do Stripe no frontend
+- Cancelamentos no Customer Portal usam `cancel_at_period_end`; o acesso só é revogado quando chega `customer.subscription.deleted`
+
+---
+
 ## ⏱️ Rate Limiting
 
 - A aplicação possui `RateLimitModule`/`RateLimitService` global
+- Atualmente é aplicado às chamadas da API da Shopee durante a sincronização de produtos:
+  - limite de 5 requisições a cada 2 segundos por loja
+  - chave Redis `rate_limit:{resource}:{shopId}:{janela}`
 - Usar para proteger rotas sensíveis contra abuso e ataques de força bruta
-- Configuração de limites deve ser centralizada no serviço de rate limit
+- Configuração de limites deve ser centralizada em `src/configs/cache.config.ts` e no serviço de rate limit
 
 ---
 
@@ -146,16 +170,17 @@ Cada domínio deve conter:
 
 - Definir TTL sempre que possível
 - Evitar cache de dados sensíveis
-- Nomear chaves de forma padronizada e única:
-  - `user:{id}`
-  - `auth:{token}`
-  - `shopee:access_token:{shop_id}`
+- Nomear chaves de forma padronizada e única (centralizadas em `src/configs/cache.config.ts`):
+  - `user:me:{userId}` (TTL 5 min)
+  - `shopee:access_token:{userId}:{internalShopId}` (TTL 3 h)
+  - `shopee:full_shop:{userId}:{shopId}` (TTL 1 h)
+  - `rate_limit:{resource}:{shopId}:{janela}` (TTL 2 s)
 
 ---
 
 ## 🛒 Integração Shopee
 
-### ShopeeTokenManagerService
+### ShopeeTokenService
 
 Serviço para gerenciar access tokens da API da Shopee de forma automática:
 
@@ -167,12 +192,20 @@ Serviço para gerenciar access tokens da API da Shopee de forma automática:
 
 - **Método `isTokenExpired(expiresAt: Date | null)`**: Verifica se o token está expirado comparando `expiresAt` com `now` (sem margem)
 
-- **TTL do cache**: igual ao `expire_in` do token
+- **TTL do cache**: definido em `cache.shopeeAccessTokenTTL` (3 horas)
 
 ### Tokens
 
-Tokens são armazenados criptografados no banco de dados usando o `EncryptionService`.
+Tokens são armazenados criptografados no banco de dados usando o `EncryptionService` (AES-256-GCM).
 O campo `expires_at` é usado para verificar a validade do token.
+
+### Sincronização de Produtos
+
+- Após o callback de autorização da Shopee, a aplicação cria o `ProductsSyncControl` e enfileira a sincronização via `ProductsSyncProducer`
+- A fila `products-sync` usa `jobId` determinístico (`products-sync-shop-{shopId}-user-{userId}`) para evitar jobs duplicados
+- O endpoint manual `POST /sync/products/:shop_id` executa a sincronização de forma síncrona, sem passar pela fila
+- As chamadas à Shopee devem respeitar o rate limit de 5 requisições a cada 2 segundos por loja
+- O parâmetro `item_id_list` da Shopee aceita no máximo 50 IDs por chamada
 
 ---
 
@@ -185,6 +218,9 @@ O campo `expires_at` é usado para verificar a validade do token.
 ### Regras
 
 - Os nomes de todas as tabelas, colunas e linhas devem ser escritas no banco de dados em snake_case
+- Assinaturas usam os modelos `Subscription` e `StripeWebhookEvent`
+- `Subscription.user_id` é único (uma assinatura por usuário)
+- `StripeWebhookEvent.id` é o ID do evento do Stripe e funciona como chave de idempotência
 
 ---
 
@@ -230,6 +266,8 @@ Seguir Conventional Commits:
 - ❌ Não acessar `process.env` diretamente
 - ❌ Não expor dados sensíveis
 - ❌ Não apagar dados do banco de dados
+- ❌ Não processar webhook Stripe sem validar a assinatura
+- ❌ Não liberar acesso sem status de assinatura `ACTIVE` ou `TRIALING`
 - ❌ Não instalar ou desinstalar nada sem a aprovação do usuário (desenvolvedor)
 
 ---
