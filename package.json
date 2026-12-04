@@ -4,6 +4,7 @@
   "description": "Uma API RESTful para fazer a integração e consumo da API oficial da Shopee e futuramente outros marketplaces.",
   "author": "gilberto lopes",
   "private": true,
+  "packageManager": "pnpm@10.26.0",
   "license": "UNLICENSED",
   "scripts": {
     "prisma:generate": "pnpm exec prisma generate",
