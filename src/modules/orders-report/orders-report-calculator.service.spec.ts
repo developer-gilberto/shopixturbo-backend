@@ -51,6 +51,7 @@ describe('OrdersReportCalculator', () => {
       shopee_shipping_rebate: 0,
       shipping_fee_discount_from_3pl: 0,
       commission_fee: 0,
+      service_fee: 0,
       buyer_total_amount: 68.51,
       cost_of_goods_sold: 58.89,
       escrow_amount: 55.46,
@@ -135,6 +136,7 @@ describe('OrdersReportCalculator', () => {
         shopee_shipping_rebate: 2,
         shipping_fee_discount_from_3pl: 1,
         commission_fee: 0,
+        service_fee: 0,
         buyer_total_amount: 68.51,
         cost_of_goods_sold: 58.89,
         escrow_amount: 55.46,
@@ -348,17 +350,52 @@ describe('OrdersReportCalculator', () => {
       expect(result.shippingFeeCents).toBe(650);
     });
 
-    it('calcula comissão da shopee a partir de commission_fee', () => {
+    it('calcula a tarifa Shopee somando comissão e taxa de serviço', () => {
       const detail = escrowDetail({
         order_income: {
           ...escrowDetail().order_income,
           commission_fee: 5.99,
+          service_fee: 4.8,
         },
       });
 
       const result = calculator.calculateOrdersFromEscrow([detail], [])[0];
 
-      expect(result.commissionFeeCents).toBe(599);
+      expect(result.commissionFeeCents).toBe(1079);
+    });
+
+    it('soma a tarifa Shopee ao custo total e não deixa o frete negativo reduzir os custos', () => {
+      const detail = escrowDetail({
+        order_income: {
+          ...escrowDetail().order_income,
+          actual_shipping_fee: 0,
+          buyer_paid_shipping_fee: 8,
+          commission_fee: 37.03,
+          service_fee: 44.8,
+          items: [
+            {
+              item_id: 885178163,
+              item_name: 'Mouse',
+              item_sku: 'mouse-sku',
+              model_sku: '',
+              quantity_purchased: 1,
+              discounted_price: 293.89,
+              selling_price: 293.89,
+              original_price: 293.89,
+            },
+          ],
+        },
+      });
+
+      const products: Product[] = [baseProduct('885178163', 14900, 2645)];
+
+      const result = calculator.calculateOrdersFromEscrow([detail], products)[0];
+
+      expect(result.totalAmountCents).toBe(29389);
+      expect(result.shippingFeeCents).toBe(-800);
+      expect(result.commissionFeeCents).toBe(8183);
+      expect(result.totalCostCents).toBe(25728);
+      expect(result.netProfitCents).toBe(3661);
     });
 
     it('multiplica custos e impostos pela quantidade comprada de um item', () => {

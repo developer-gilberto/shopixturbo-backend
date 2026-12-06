@@ -82,6 +82,7 @@ export interface EscrowOrderIncome {
   shopee_shipping_rebate: number;
   shipping_fee_discount_from_3pl: number;
   commission_fee: number;
+  service_fee: number;
   buyer_total_amount: number;
   cost_of_goods_sold: number;
   escrow_amount: number;

@@ -117,7 +117,8 @@ export class OrderReportItemDTO {
 
   @ApiProperty({
     example: 0,
-    description: 'Comissão cobrada pela Shopee sobre o pedido. (commission_fee da Shopee).',
+    description:
+      'Tarifa Shopee cobrada sobre o pedido, somando comissão e taxa de serviço. (commission_fee + service_fee da Shopee).',
   })
   shopee_commission: number;
 
@@ -138,7 +139,7 @@ export class OrderReportItemDTO {
   @ApiPropertyOptional({
     example: 83.79,
     description:
-      'Custo total do pedido para o vendedor. (soma dos custos de aquisição dos itens + impostos dos itens + frete pago pelo vendedor). Ex: R$ 82,79 (custo dos itens) + R$ 1,00 (frete) = R$ 83,79. Null quando algum item não possui cost_price cadastrado.',
+      'Custo total do pedido para o vendedor. (soma dos custos de aquisição dos itens + impostos dos itens + tarifa Shopee + frete pago pelo vendedor quando positivo). Ex: R$ 82,79 (custo dos itens) + R$ 1,00 (frete) = R$ 83,79. Null quando algum item não possui cost_price cadastrado.',
   })
   total_cost: number | null;
 
@@ -192,7 +193,8 @@ export class OrdersReportSummaryDTO {
 
   @ApiProperty({
     example: 21.2,
-    description: 'Total de comissão da Shopee em todos os pedidos. (soma dos shopee_commission de cada pedido).',
+    description:
+      'Total da tarifa Shopee (comissão + taxa de serviço) em todos os pedidos. (soma dos shopee_commission de cada pedido).',
   })
   total_shopee_commission: number;
 
@@ -206,7 +208,7 @@ export class OrdersReportSummaryDTO {
   @ApiPropertyOptional({
     example: 143.8,
     description:
-      'Custo total de todos os pedidos. (soma dos total_cost de cada pedido). Inclui custo de aquisição, impostos e frete. Null quando algum pedido tiver total_cost null.',
+      'Custo total de todos os pedidos. (soma dos total_cost de cada pedido). Inclui custo de aquisição, impostos, tarifa Shopee e frete pago pelo vendedor quando positivo. Null quando algum pedido tiver total_cost null.',
   })
   total_cost: number | null;
 
@@ -307,7 +309,10 @@ export class EscrowDetailItemDTO {
   @ApiProperty({ example: 1, description: 'Quantidade comprada do item.' })
   quantity_purchased: number;
 
-  @ApiProperty({ example: 69.8, description: 'Preço com desconto aplicado ao comprador (somatório da linha quando quantidade > 1).' })
+  @ApiProperty({
+    example: 69.8,
+    description: 'Preço com desconto aplicado ao comprador (somatório da linha quando quantidade > 1).',
+  })
   discounted_price: number;
 
   @ApiProperty({ example: 69.8, description: 'Preço de venda do item.' })
@@ -329,6 +334,12 @@ export class EscrowOrderIncomeDTO {
 
   @ApiProperty({ example: 93.79, description: 'Valor de custo dos produtos vendidos.' })
   cost_of_goods_sold: number;
+
+  @ApiProperty({ example: 37.03, description: 'Comissão cobrada pela Shopee sobre o pedido.' })
+  commission_fee: number;
+
+  @ApiProperty({ example: 44.8, description: 'Taxa de serviço cobrada pela Shopee sobre o pedido.' })
+  service_fee: number;
 
   @ApiProperty({ example: 93.79, description: 'Valor em escrow (retido pela Shopee).' })
   escrow_amount: number;

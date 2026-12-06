@@ -503,11 +503,11 @@ A sincronização automática também é disparada após o callback de autoriza�
 - `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
 
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:
-- O **resumo** (`summary`) agrega os pedidos retornados com: total de pedidos (`total_orders`), receita total (`total_revenue`), frete (`total_shipping`), comissão da Shopee (`total_shopee_commission`), custo de aquisição dos itens (`total_items_cost`), impostos (`total_government_taxes`), custo total (`total_cost`), lucro líquido (`total_net_profit`) e margem geral (`overall_margin_percent`).
+- O **resumo** (`summary`) agrega os pedidos retornados com: total de pedidos (`total_orders`), receita total (`total_revenue`), frete (`total_shipping`), tarifa Shopee (`total_shopee_commission`), custo de aquisição dos itens (`total_items_cost`), impostos (`total_government_taxes`), custo total (`total_cost`), lucro líquido (`total_net_profit`) e margem geral (`overall_margin_percent`).
 - **Receita** (`total_amount`, `shipping_paid_by_seller`, `unit_price`, `revenue`): `total_amount` é a soma de `unit_price × quantity` dos itens (sem frete); demais campos vêm dos dados financeiros da Shopee.
 - **Frete pago pelo vendedor** (`shipping_paid_by_seller`) calculado como `actual_shipping_fee - buyer_paid_shipping_fee - shopee_shipping_rebate - shipping_fee_discount_from_3pl`.
-- **Comissão da Shopee** (`shopee_commission`) vinda de `commission_fee` dos dados financeiros da Shopee.
-- **Custo dos itens** (`items_cost`) = soma de `unit_cost × quantity` (sem impostos, sem frete) obtidos do catálogo interno; `total_cost` = `items_cost` + `total_government_taxes` + `shipping_paid_by_seller`. Impostos do governo: `unit_government_taxes` unitário e `total_government_taxes` por item no pedido (campos `cost_price_cents` e `government_taxes` do catálogo).
+- **Tarifa Shopee** (`shopee_commission`) = `commission_fee` + `service_fee` dos dados financeiros da Shopee (comissão + taxa de serviço).
+- **Custo dos itens** (`items_cost`) = soma de `unit_cost × quantity` (sem impostos, sem frete) obtidos do catálogo interno; `total_cost` = `items_cost` + `total_government_taxes` + `shopee_commission` + `shipping_paid_by_seller` (quando positivo). Impostos do governo: `unit_government_taxes` unitário e `total_government_taxes` por item no pedido (campos `cost_price_cents` e `government_taxes` do catálogo).
 - **Lucro líquido** (`net_profit_margin`) e **margem** (`margin_percent` em percentual, `net_profit_margin` em dinheiro) calculados pela diferença entre receita e custo.
 - Flags de integridade: `is_matched_to_product`, `has_partial_cost_data`, `orders_with_missing_cost_data`, `products_with_missing_cost_data` e `unmatched_item_skus` para sinalizar itens sem custo cadastrado ou não encontrados no catálogo.
 

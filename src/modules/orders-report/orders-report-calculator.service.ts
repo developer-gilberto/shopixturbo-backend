@@ -39,6 +39,13 @@ export class OrdersReportCalculator {
     );
   }
 
+  /**
+   * Tarifa Shopee = comissão + taxa de serviço cobradas pela plataforma.
+   */
+  calculateShopeeFeeCents(orderIncome: EscrowOrderIncome): number {
+    return this.toCents(orderIncome.commission_fee ?? 0) + this.toCents(orderIncome.service_fee ?? 0);
+  }
+
   private buildIndex(products: Product[]): Map<string, Product> {
     return new Map(products.filter((p) => p.external_id !== null).map((p) => [p.external_id!, p]));
   }
@@ -157,8 +164,8 @@ export class OrdersReportCalculator {
       });
     }
 
-    // custo total do pedido = custo dos itens (já inclui impostos) + frete
-    const totalCostCents = hasAllCostData ? partialCostCents + shippingCents : null;
+    // custo total do pedido = custo dos itens (já inclui impostos) + tarifa Shopee + frete
+    const totalCostCents = hasAllCostData ? partialCostCents + commissionFeeCents + Math.max(shippingCents, 0) : null;
     const totalAmountCents = this.toCents(order.total_amount);
     const netProfitCents = totalCostCents !== null ? totalAmountCents - totalCostCents : null;
     const marginPercent =
@@ -195,7 +202,7 @@ export class OrdersReportCalculator {
   private calculateOrderCostFromEscrow(detail: OrderEscrowDetail, index: Map<string, Product>): OrderCostResult {
     const orderIncome = detail.order_income;
     const shippingCents = this.calculateShippingPaidBySellerCents(orderIncome);
-    const commissionFeeCents = this.toCents(orderIncome.commission_fee);
+    const commissionFeeCents = this.calculateShopeeFeeCents(orderIncome);
     let productRevenueCents = 0;
     let partialCostCents = 0;
     let itemsCostCents = 0;
@@ -249,7 +256,7 @@ export class OrdersReportCalculator {
       });
     }
 
-    const totalCostCents = hasAllCostData ? partialCostCents + shippingCents : null;
+    const totalCostCents = hasAllCostData ? partialCostCents + commissionFeeCents + Math.max(shippingCents, 0) : null;
     const totalAmountCents = productRevenueCents;
     const netProfitCents = totalCostCents !== null ? totalAmountCents - totalCostCents : null;
     const marginPercent =

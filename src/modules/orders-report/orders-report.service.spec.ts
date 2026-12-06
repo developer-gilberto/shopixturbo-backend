@@ -55,6 +55,7 @@ describe('OrdersReportService', () => {
       shopee_shipping_rebate: 0,
       shipping_fee_discount_from_3pl: 0,
       commission_fee: 0,
+      service_fee: 0,
       buyer_total_amount: 68.51,
       cost_of_goods_sold: 58.89,
       escrow_amount: 55.46,
