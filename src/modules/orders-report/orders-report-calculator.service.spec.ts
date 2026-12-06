@@ -30,6 +30,7 @@ describe('OrdersReportCalculator', () => {
     external_created_at: null,
     external_updated_at: new Date(),
     deleted_at: null,
+    item_status: 'NORMAL',
     created_at: new Date(),
     updated_at: new Date(),
     shop_id: 'shop-1',

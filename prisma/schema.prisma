@@ -144,6 +144,7 @@ model Product {
   external_created_at DateTime?
   external_updated_at DateTime
   deleted_at          DateTime?
+  item_status         ProductItemStatus @default(NORMAL)
   created_at          DateTime        @default(now())
   updated_at          DateTime        @updatedAt
 
@@ -156,6 +157,13 @@ model Product {
   @@index([external_updated_at])
   @@index([shop_id, marketplace, external_updated_at])
   @@map("products")
+}
+
+enum ProductItemStatus {
+  NORMAL
+  UNLIST
+  BANNED
+  DELETED
 }
 
 enum SyncStatus {

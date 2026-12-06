@@ -14,10 +14,12 @@ export class ProductsSyncProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ userId: string; shopId: string }>) {
+  async process(job: Job<{ userId: string; shopId: string; full?: boolean }>) {
     this.logger.log(
-      `Processando sincronização dos produtos para o shop: "${job.data.shopId}" e user: "${job.data.userId}" (${job.attemptsMade + 1}° tentativa)`,
+      `Processando sincronização${job.data.full ? ' completa' : ''} dos produtos para o shop: "${job.data.shopId}" e user: "${job.data.userId}" (${job.attemptsMade + 1}° tentativa)`,
     );
-    await this.productsSyncService.syncProducts(job.data.userId, job.data.shopId);
+    await this.productsSyncService.syncProducts(job.data.userId, job.data.shopId, undefined, undefined, {
+      full: job.data.full ?? false,
+    });
   }
 }

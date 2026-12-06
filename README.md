@@ -478,6 +478,20 @@ A resposta contém `{ "url": "https://checkout.stripe.com/..." }` para redirecio
 
 A sincronização automática também é disparada após o callback de autorização da Shopee, via fila BullMQ (`products-sync`). O endpoint manual executa a sincronização de forma síncrona e retorna `shop`, `latest_sync`, `products_inserted` e `products_updated`. Aceita `update_time_from` e `update_time_to` (timestamps Unix em segundos) como filtros opcionais.
 
+A sincronização percorre os status `NORMAL`, `UNLIST`, `BANNED` e `DELETED` da Shopee e grava o status em `products.item_status`, para que itens de pedidos antigos (ex.: despublicados) também existam no catálogo local.
+
+Sincronização completa para todas as lojas (ignora janela de tempo e cursor anterior; roda pela fila `products-sync`):
+
+```bash
+pnpm run products:full-sync
+```
+
+Em produção (ex.: Railway), use o build compilado, que não depende de devDependencies:
+
+```bash
+pnpm run build && pnpm run products:full-sync:prod
+```
+
 #### Pedidos (`/api/v1/orders`)
 
 | Método | Endpoint               | Descrição                                                      | Auth      |

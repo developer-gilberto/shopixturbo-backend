@@ -39,8 +39,26 @@ describe('ProductsSyncProcessor', () => {
 
       await processor.process(job);
 
-      expect(productsSyncService.syncProducts).toHaveBeenCalledWith('user-1', 'shop-1');
+      expect(productsSyncService.syncProducts).toHaveBeenCalledWith('user-1', 'shop-1', undefined, undefined, {
+        full: false,
+      });
       expect(productsSyncService.syncProducts).toHaveBeenCalledTimes(1);
+    });
+
+    it('deve executar sincronização completa quando o job é do tipo full', async () => {
+      productsSyncService.syncProducts.mockResolvedValue(undefined as never);
+
+      const job = {
+        name: constants.PRODUCTS_SYNC_JOB,
+        data: { userId: 'user-1', shopId: 'shop-1', full: true },
+        attemptsMade: 0,
+      };
+
+      await processor.process(job as never);
+
+      expect(productsSyncService.syncProducts).toHaveBeenCalledWith('user-1', 'shop-1', undefined, undefined, {
+        full: true,
+      });
     });
 
     it('deve repassar o erro quando syncProducts falha', async () => {
@@ -66,7 +84,9 @@ describe('ProductsSyncProcessor', () => {
 
       await processor.process(job);
 
-      expect(productsSyncService.syncProducts).toHaveBeenCalledWith('user-1', 'shop-1');
+      expect(productsSyncService.syncProducts).toHaveBeenCalledWith('user-1', 'shop-1', undefined, undefined, {
+        full: false,
+      });
     });
   });
 });

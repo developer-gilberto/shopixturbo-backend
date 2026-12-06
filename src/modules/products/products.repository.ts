@@ -3,6 +3,7 @@ import { PrismaService } from 'src/database/prisma.service';
 import { Prisma } from 'src/generated/prisma/client';
 import { MarketplaceType } from 'src/generated/prisma/enums';
 import { GetProductFullDTO } from './products.dto';
+import { ItemStatus } from './products.enum';
 import { CreateProductInput } from './products.type';
 
 @Injectable()
@@ -30,6 +31,7 @@ export class ProductsRepository {
         ${product.external_created_at},
         ${product.external_updated_at},
         ${product.shop_id},
+        ${product.item_status ?? ItemStatus.NORMAL}::"ProductItemStatus",
         NOW(),
         NOW()
       )`,
@@ -39,7 +41,7 @@ export class ProductsRepository {
       INSERT INTO products (
         id, marketplace, category_id, name, sku, image_url,
         stock, sale_price_cents, external_id, external_created_at,
-        external_updated_at, shop_id, updated_at, created_at
+        external_updated_at, shop_id, item_status, updated_at, created_at
       )
       VALUES ${Prisma.join(rows)}
       ON CONFLICT (external_id, marketplace, shop_id)
@@ -50,6 +52,7 @@ export class ProductsRepository {
         image_url           = EXCLUDED.image_url,
         stock               = EXCLUDED.stock,
         sale_price_cents    = EXCLUDED.sale_price_cents,
+        item_status         = EXCLUDED.item_status,
         external_updated_at = EXCLUDED.external_updated_at,
         updated_at          = NOW()
       WHERE

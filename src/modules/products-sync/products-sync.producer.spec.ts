@@ -51,4 +51,23 @@ describe('ProductsSyncProducer', () => {
       await expect(producer.syncProducts('user-1', 'shop-1')).rejects.toThrow('Queue down');
     });
   });
+
+  describe('enqueueFullSync', () => {
+    it('deve adicionar job de sincronização completa com flag full', async () => {
+      productsSyncQueue.add.mockResolvedValue({} as never);
+
+      await producer.enqueueFullSync('user-1', 'shop-1');
+
+      expect(productsSyncQueue.add).toHaveBeenCalledWith(
+        constants.PRODUCTS_SYNC_JOB,
+        { userId: 'user-1', shopId: 'shop-1', full: true },
+        expect.objectContaining({
+          jobId: expect.stringMatching(/^products-sync-full-shop-shop-1-\d+$/),
+          attempts: 5,
+          removeOnComplete: true,
+          removeOnFail: false,
+        }),
+      );
+    });
+  });
 });

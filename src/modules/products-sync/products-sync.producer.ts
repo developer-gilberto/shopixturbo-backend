@@ -23,4 +23,21 @@ export class ProductsSyncProducer {
       },
     );
   }
+
+  async enqueueFullSync(userId: string, shopId: string): Promise<void> {
+    await this.productsSyncQueue.add(
+      constants.PRODUCTS_SYNC_JOB,
+      { userId, shopId, full: true },
+      {
+        jobId: `products-sync-full-shop-${shopId}-${Date.now()}`,
+        attempts: 5,
+        backoff: {
+          type: 'exponential',
+          delay: 60000,
+        },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
+  }
 }

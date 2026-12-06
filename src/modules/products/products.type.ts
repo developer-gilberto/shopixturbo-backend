@@ -31,5 +31,6 @@ export interface CreateProductInput {
   external_created_at?: Date | null;
   external_updated_at: Date;
   deleted_at?: Date | null;
+  item_status?: ItemStatus;
   shop_id: string;
 }

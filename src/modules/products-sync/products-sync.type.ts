@@ -79,4 +79,5 @@ export interface SyncProducts {
   syncControl: SyncControl;
   updateTimeFrom?: number;
   updateTimeTo?: number;
+  full?: boolean;
 }

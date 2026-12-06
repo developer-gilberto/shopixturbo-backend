@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
-import { SyncStatus } from 'src/generated/prisma/enums';
+import { MarketplaceType, SyncStatus } from 'src/generated/prisma/enums';
 import { CreateProductsSyncControlInput } from './products-sync.type';
 
 @Injectable()
@@ -16,6 +16,13 @@ export class ProductsSyncControlRepository {
   async findByShopId(shopId: string) {
     return this.prismaClient.productsSyncControl.findFirst({
       where: { shop_id: shopId },
+    });
+  }
+
+  async findAllShopeeForSync() {
+    return this.prismaClient.productsSyncControl.findMany({
+      where: { marketplace: MarketplaceType.SHOPEE, shop: { deleted_at: null } },
+      select: { shop_id: true, shop: { select: { user_id: true } } },
     });
   }
 
