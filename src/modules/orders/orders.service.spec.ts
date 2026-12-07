@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { CacheService } from 'src/common/services/cache/cache.service';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
 import { OrderStatus, TimeRangeField } from './orders.enum';
@@ -11,6 +12,10 @@ describe('OrdersService', () => {
   let service: OrdersService;
   let shopeeTokenService: jest.Mocked<ShopeeTokenService>;
   let shopeeAuthService: jest.Mocked<ShopeeAuthService>;
+  let cacheService: { getOrSet: jest.Mock };
+
+  // Cache em memória para validar o comportamento de hit/miss sem Redis real.
+  const cacheStore = new Map<string, unknown>();
 
   const mockTokenData = {
     access_token: 'access-token-123',
@@ -18,6 +23,8 @@ describe('OrdersService', () => {
   };
 
   beforeEach(async () => {
+    cacheStore.clear();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
@@ -41,12 +48,25 @@ describe('OrdersService', () => {
           provide: ShopeeAuthService,
           useValue: { generateSignedUrl: jest.fn() },
         },
+        {
+          provide: CacheService,
+          useValue: {
+            getOrSet: jest.fn(async (key: string, _ttl: number, loader: () => Promise<unknown>) => {
+              if (cacheStore.has(key)) return cacheStore.get(key);
+
+              const value = await loader();
+              cacheStore.set(key, value);
+              return value;
+            }),
+          },
+        },
       ],
     }).compile();
 
     service = module.get(OrdersService);
     shopeeTokenService = module.get(ShopeeTokenService);
     shopeeAuthService = module.get(ShopeeAuthService);
+    cacheService = module.get(CacheService);
 
     shopeeTokenService.getValidAccessToken.mockResolvedValue(mockTokenData as never);
     shopeeAuthService.generateSignedUrl.mockReturnValue('https://api.shopee.com/test?sign=abc');
@@ -219,6 +239,82 @@ describe('OrdersService', () => {
       expect(secondPage.order_list).toEqual([{ order_sn: 'RECENTE-2' }]);
       expect(secondPage.more).toBe(false);
       expect(secondPage.next_cursor).toBeNull();
+    });
+
+    it('deve reutilizar o cache em chamadas idênticas', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-01-31T00:00:00.000Z').getTime());
+
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({
+          response: { order_list: [{ order_sn: '123' }], more: false, next_cursor: '' },
+        }),
+      } as never);
+
+      const first = await service.getOrderList(orderListData);
+      const second = await service.getOrderList(orderListData);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+    });
+
+    it('deve usar TTL de 240s para "hoje" e 300s para os demais intervalos', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-01-31T00:00:00.000Z').getTime());
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: {} }),
+      } as never);
+
+      await service.getOrderList({ ...orderListData, interval_days: 1 });
+      await service.getOrderList({ ...orderListData, interval_days: 15 });
+      await service.getOrderList({ ...orderListData, interval_days: 30 });
+
+      const ttls = cacheService.getOrSet.mock.calls.map(([, ttl]) => ttl);
+      expect(ttls).toEqual([240, 300, 300, 300]);
+    });
+
+    it('deve cachear cada janela de 30 dias e evitar novas chamadas à Shopee', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-01-31T00:00:00.000Z').getTime());
+
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({
+          response: { order_list: [{ order_sn: '123' }], more: false, next_cursor: '' },
+        }),
+      } as never);
+
+      await service.getOrderList({ ...orderListData, interval_days: 30 });
+      await service.getOrderList({ ...orderListData, interval_days: 30 });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      const keys = cacheService.getOrSet.mock.calls.map(([key]) => key as string);
+      expect(keys).toHaveLength(4);
+      expect(new Set(keys.slice(0, 2)).size).toBe(2);
+      expect(keys.slice(0, 2)).toEqual(keys.slice(2, 4));
+    });
+
+    it('deve manter a chave estável dentro do bucket e trocá-la no bucket seguinte', async () => {
+      const base = new Date('2026-01-31T00:00:00.000Z').getTime();
+      const nowMock = jest.spyOn(Date, 'now').mockReturnValue(base);
+
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: {} }),
+      } as never);
+
+      await service.getOrderList(orderListData);
+
+      nowMock.mockReturnValue(base + 299_000);
+      await service.getOrderList(orderListData);
+
+      nowMock.mockReturnValue(base + 300_000);
+      await service.getOrderList(orderListData);
+
+      const keys = cacheService.getOrSet.mock.calls.map(([key]) => key as string);
+      expect(keys[0]).toEqual(keys[1]);
+      expect(keys[2]).not.toEqual(keys[0]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 

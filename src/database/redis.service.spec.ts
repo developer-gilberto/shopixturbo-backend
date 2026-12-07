@@ -9,6 +9,8 @@ jest.mock('ioredis', () => {
       get: jest.fn(),
       set: jest.fn(),
       del: jest.fn(),
+      eval: jest.fn(),
+      scan: jest.fn(),
       pipeline: jest.fn(),
       pttl: jest.fn(),
       pexpire: jest.fn(),
@@ -80,5 +82,34 @@ describe('RedisService', () => {
 
     await service.pexpire('chave', 500);
     expect(redisMock.pexpire).toHaveBeenCalledWith('chave', 500);
+  });
+
+  it('cria chave com NX e TTL', async () => {
+    redisMock.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
+
+    await expect(service.setNx('lock:chave', 'token', 15)).resolves.toBe(true);
+    expect(redisMock.set).toHaveBeenNthCalledWith(1, 'lock:chave', 'token', 'EX', 15, 'NX');
+
+    await expect(service.setNx('lock:chave', 'token', 15)).resolves.toBe(false);
+  });
+
+  it('remove a chave apenas quando o valor confere', async () => {
+    redisMock.eval.mockResolvedValue(1);
+
+    await service.compareAndDelete('lock:chave', 'token');
+
+    expect(redisMock.eval).toHaveBeenCalledWith(expect.stringContaining('redis.call'), 1, 'lock:chave', 'token');
+  });
+
+  it('remove chaves por prefixo usando SCAN em lotes', async () => {
+    redisMock.scan.mockResolvedValueOnce(['1', ['a', 'b']]).mockResolvedValueOnce(['0', ['c']]);
+    redisMock.del.mockResolvedValue(1);
+
+    await service.deleteByPrefix('shopee:orders');
+
+    expect(redisMock.scan).toHaveBeenNthCalledWith(1, '0', 'MATCH', 'shopee:orders*', 'COUNT', 100);
+    expect(redisMock.scan).toHaveBeenNthCalledWith(2, '1', 'MATCH', 'shopee:orders*', 'COUNT', 100);
+    expect(redisMock.del).toHaveBeenNthCalledWith(1, 'a', 'b');
+    expect(redisMock.del).toHaveBeenNthCalledWith(2, 'c');
   });
 });

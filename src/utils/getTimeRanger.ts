@@ -9,13 +9,19 @@ export interface TimeRange {
  * Divide o intervalo solicitado em janelas de até 15 dias (limite da API da
  * Shopee para `get_order_list`). As janelas são retornadas da mais recente para
  * a mais antiga.
+ *
+ * `nowSeconds` permite ancorar as janelas em um bucket de cache, mantendo as
+ * URLs e as chaves de cache estáveis durante o período de reutilização.
  */
-export function getTimeRanges(daysAgo = constants.MAX_TIME_INTERVAL_ORDERS): TimeRange[] {
+export function getTimeRanges(
+  daysAgo = constants.MAX_TIME_INTERVAL_ORDERS,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): TimeRange[] {
   const maxDay = constants.MAX_TIME_INTERVAL_ORDERS;
   const dayInSeconds = constants.DAY_IN_SECONDS;
   const totalDays = Math.max(1, Math.ceil(daysAgo));
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSeconds;
   const ranges: TimeRange[] = [];
 
   let timestampTo = now;

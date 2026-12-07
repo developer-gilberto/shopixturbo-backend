@@ -1,5 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { Env } from 'src/configs/env.schema';
 import { getTimeRanges, type TimeRange } from 'src/utils/getTimeRanger';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
@@ -67,6 +69,7 @@ export class OrdersService {
     private readonly configService: ConfigService<Env>,
     private readonly shopeeTokenService: ShopeeTokenService,
     private readonly shopeeAuthService: ShopeeAuthService,
+    private readonly cacheService: CacheService,
   ) {
     this.getOrderListPath = this.configService.getOrThrow<string>('GET_ORDER_LIST_PATH');
     this.getOrderDetailsPath = this.configService.getOrThrow<string>('GET_ORDER_DETAIL_PATH');
@@ -81,16 +84,21 @@ export class OrdersService {
       shopId: Number(cachedTokenAndShopId.external_shop_id),
     });
 
-    const windows = getTimeRanges(data.interval_days);
+    const bucketSeconds = cache.shopeeOrderListBucketSeconds(data.interval_days);
+    const bucket = Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds;
+    const ttl = cache.shopeeOrderListTTL(data.interval_days);
+    const windows = getTimeRanges(data.interval_days, bucket);
 
     // Intervalos de até 15 dias continuam usando uma única requisição à Shopee.
     if (windows.length === 1) {
-      return this.fetchOrderListPage({
+      return this.fetchOrderListPageCached({
         signedUrl,
         data,
         window: windows[0],
         cursor: data.cursor,
         pageSize: data.page_size,
+        bucket,
+        ttl,
       });
     }
 
@@ -111,12 +119,14 @@ export class OrdersService {
 
     const pages = await Promise.all(
       activeWindows.map(async ({ window, index }) => {
-        const page = await this.fetchOrderListPage({
+        const page = await this.fetchOrderListPageCached({
           signedUrl,
           data,
           window,
           cursor: isFirstPage ? undefined : (cursors[index] ?? undefined),
           pageSize: pageSizePerWindow,
+          bucket,
+          ttl,
         });
 
         return { index, page };
@@ -145,6 +155,35 @@ export class OrdersService {
       more,
       next_cursor: more ? encodeWindowCursors(cursors) : null,
     };
+  }
+
+  private async fetchOrderListPageCached(params: {
+    signedUrl: string;
+    data: GetOrderList;
+    window: TimeRange;
+    cursor?: string;
+    pageSize: number;
+    bucket: number;
+    ttl: number;
+  }): Promise<ShopeeOrderListResult> {
+    const { signedUrl, data, window, cursor, pageSize, bucket, ttl } = params;
+
+    const cacheKey = cache.shopeeOrderListKey({
+      userId: data.userId,
+      shopId: data.shopId,
+      intervalDays: data.interval_days,
+      orderStatus: data.order_status,
+      timeRangeField: data.time_range_field,
+      bucket,
+      timeFrom: window.timestampFrom,
+      timeTo: window.timestampTo,
+      pageSize,
+      cursor,
+    });
+
+    return this.cacheService.getOrSet(cacheKey, ttl, () =>
+      this.fetchOrderListPage({ signedUrl, data, window, cursor, pageSize }),
+    );
   }
 
   private async fetchOrderListPage(data: {

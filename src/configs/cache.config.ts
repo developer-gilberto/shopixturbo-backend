@@ -1,4 +1,12 @@
+import { createHash } from 'node:crypto';
 import { constants } from './constants.config';
+
+// A listagem de pedidos é a rota mais pesada do sistema. Para "hoje" o cache é
+// menor porque novos pedidos aparecem a qualquer momento; para janelas maiores
+// um TTL um pouco maior reduz a pressão sobre a API da Shopee sem prejudicar a
+// percepção de atualização do usuário.
+const ORDER_LIST_TTL_TODAY_SECONDS = 240;
+const ORDER_LIST_TTL_DEFAULT_SECONDS = 300;
 
 export const cache = {
   userMeTTL: 60 * 5, // 5 minutos em segundos
@@ -9,6 +17,51 @@ export const cache = {
 
   shopeeShopFullTTL: constants.ONE_HOUR_IN_SECONDS,
   shopeeShopFullKey: (userId: string, shopId: string) => `shopee:full_shop:${userId}:${shopId}`,
+
+  /**
+   * TTL do cache da listagem de pedidos da Shopee.
+   *
+   * O bucket de tempo usado na chave é igual ao TTL, então o valor cacheado
+   * permanece válido durante toda a janela em que a chave é reutilizada.
+   */
+  shopeeOrderListTTL: (intervalDays: number) =>
+    intervalDays === 1 ? ORDER_LIST_TTL_TODAY_SECONDS : ORDER_LIST_TTL_DEFAULT_SECONDS,
+
+  /** Tamanho do bucket de tempo (em segundos) usado para estabilizar a chave. */
+  shopeeOrderListBucketSeconds: (intervalDays: number) =>
+    intervalDays === 1 ? ORDER_LIST_TTL_TODAY_SECONDS : ORDER_LIST_TTL_DEFAULT_SECONDS,
+
+  shopeeOrderListKey: (params: {
+    userId: string;
+    shopId: string;
+    intervalDays: number;
+    orderStatus: string;
+    timeRangeField: string;
+    bucket: number;
+    timeFrom: number;
+    timeTo: number;
+    pageSize: number;
+    cursor?: string;
+  }) => {
+    // Cursors da Shopee podem ser longos e conter caracteres especiais. O hash
+    // mantém a chave previsível e dentro de um tamanho razoável.
+    const cursorKey = params.cursor ? createHash('sha256').update(params.cursor).digest('hex').slice(0, 24) : 'first';
+
+    return [
+      'shopee:orders:list',
+      'v1',
+      params.userId,
+      params.shopId,
+      params.intervalDays,
+      params.orderStatus,
+      params.timeRangeField,
+      params.bucket,
+      params.timeFrom,
+      params.timeTo,
+      params.pageSize,
+      cursorKey,
+    ].join(':');
+  },
 
   rateLimitKey: (resource: string, shopId: string) => `rate_limit:${resource}:${shopId}`,
   shopeeRateLimit: 5,

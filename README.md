@@ -72,7 +72,7 @@ ShopixTurbo Backend é uma API RESTful desenvolvida com NestJS para integração
 - **Validação de Dados**: Pipe global de validação com class-validator e validação de variáveis de ambiente com Zod
 - **Queue System**: Processamento assíncrono de tarefas com Redis + BullMQ (e-mail e sincronização automática de produtos)
 - **Rate Limiting**: Controle de requisições à API da Shopee durante a sincronização (`RateLimitService`)
-- **Cache**: Redis para cache de usuário, tokens Shopee, dados completos da loja e controle de rate limit
+- **Cache**: Redis para cache de usuário, tokens Shopee, dados completos da loja, páginas da listagem de pedidos e controle de rate limit
 
 ---
 
@@ -311,6 +311,8 @@ GET_ESCROW_DETAIL_BATCH_PATH=/api/v2/payment/get_escrow_detail_batch
 | `REDIS_HOST`               | Host do Redis (cliente ioredis)                            | `localhost`              |
 | `REDIS_PASSWORD`           | Senha do Redis (obrigatória)                               | -                        |
 | `REDIS_PORT`               | Porta do Redis                                             | `6379`                   |
+| **Cache**                  |
+| `CACHE_ENABLED`            | Habilita o cache de payloads da Shopee (`true`/`false`)    | `true`                   |
 | **Email**                  |
 | `MAILTRAP_TOKEN`           | Token da API do Mailtrap. Se preenchido, usa a API do Mailtrap em vez de SMTP | -                        |
 | `MAIL_FROM`                | Endereço de e-mail do remetente                            | `hello@demomailtrap.co`  |
@@ -707,10 +709,15 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 | `user:me:{userId}`                         | Dados do usuário autenticado     | 5 min    |
 | `shopee:access_token:{userId}:{shopId}`    | Access token Shopee descriptografado | 3 horas |
 | `shopee:full_shop:{userId}:{shopId}`       | Dados completos da loja          | 1 hora   |
+| `shopee:orders:list:v1:{...}`              | Página da listagem de pedidos da Shopee (por janela/cursor) | 4 min (`interval_days=1`) / 5 min (demais) |
 | `rate_limit:{resource}:{shopId}:{janela}`  | Contador de requisições          | 2 s      |
 
 - O cache de usuário é invalidado quando os dados do usuário são atualizados.
 - O token Shopee é renovado automaticamente quando expira no banco e então armazenado no cache.
+- A listagem de pedidos usa cache-aside com lock no Redis para evitar stampede. A chave é ancorada em um bucket de tempo igual ao TTL (`240s` para "hoje" e `300s` para 7/15/30 dias), mantendo `time_from`/`time_to` estáveis durante a reutilização.
+- O cache de pedidos guarda apenas o payload da Shopee; custos, impostos e lucro continuam sendo calculados com os dados atuais do banco.
+- Falhas do Redis degradam para consulta direta à Shopee, sem derrubar a rota.
+- O cache pode ser desativado temporariamente com `CACHE_ENABLED=false`.
 - O `RateLimitService` usa `INCR` + `PEXPIRE` no Redis e é aplicado às chamadas da Shopee durante a sincronização (limite de `5` requisições a cada `2` segundos por loja).
 
 ---

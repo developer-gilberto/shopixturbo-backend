@@ -29,6 +29,12 @@ export const envSchema = z.object({
   REDIS_PASSWORD: z.string().min(1),
   REDIS_PORT: z.coerce.number().int().min(1),
 
+  // Cache
+  CACHE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
   // SMTP (fallback local/Mailpit) — usado quando MAILTRAP_TOKEN não está definido
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().min(1),

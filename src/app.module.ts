@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { CacheModule } from './common/services/cache/cache.module';
 import { RateLimitModule } from './common/services/rate-limit/rate-limit.module';
 import { Env, envSchema } from './configs/env.schema';
 import { DatabaseModule } from './database/database.module';
@@ -40,6 +41,7 @@ import { UsersModule } from './modules/users/users.module';
     ProductsModule,
     ProductsSyncModule,
     RateLimitModule,
+    CacheModule,
     AuthModule,
     OrdersModule,
     OrdersReportModule,

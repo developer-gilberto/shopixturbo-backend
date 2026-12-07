@@ -44,4 +44,34 @@ export class RedisService {
   async pexpire(key: string, ms: number): Promise<void> {
     await this.redisClient.pexpire(key, ms);
   }
+
+  /** Cria a chave apenas se ela ainda não existir (usado para locks). */
+  async setNx(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    const result = await this.redisClient.set(key, value, 'EX', ttlSeconds, 'NX');
+    return result === 'OK';
+  }
+
+  /** Remove a chave somente se o valor atual for igual ao informado. */
+  async compareAndDelete(key: string, value: string): Promise<void> {
+    await this.redisClient.eval(
+      'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end',
+      1,
+      key,
+      value,
+    );
+  }
+
+  /** Remove todas as chaves que começam com o prefixo informado, usando SCAN. */
+  async deleteByPrefix(prefix: string): Promise<void> {
+    let cursor = '0';
+
+    do {
+      const [nextCursor, keys] = await this.redisClient.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100);
+      cursor = nextCursor;
+
+      if (keys.length > 0) {
+        await this.redisClient.del(...keys);
+      }
+    } while (cursor !== '0');
+  }
 }
