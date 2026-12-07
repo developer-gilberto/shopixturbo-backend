@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { MarketplaceType, Product } from 'src/generated/prisma/client';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
@@ -15,6 +17,10 @@ describe('OrdersReportService', () => {
   let service: OrdersReportService;
   let ordersService: jest.Mocked<OrdersService>;
   let productsService: jest.Mocked<ProductsService>;
+  let cacheService: { getManyOrSet: jest.Mock };
+
+  // Cache em memória para validar hit/miss e carregamento apenas dos ausentes.
+  const cacheStore = new Map<string, unknown>();
 
   const getOrderListData = {
     userId: 'user-1',
@@ -143,6 +149,8 @@ describe('OrdersReportService', () => {
     } as Response);
 
   beforeEach(async () => {
+    cacheStore.clear();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersReportService,
@@ -172,12 +180,43 @@ describe('OrdersReportService', () => {
           provide: ProductsService,
           useValue: { getEspecificProductsByIds: jest.fn() },
         },
+        {
+          provide: CacheService,
+          useValue: {
+            getManyOrSet: jest.fn(
+              async (
+                keys: string[],
+                _ttl: number,
+                loader: (missingKeys: string[]) => Promise<Map<string, unknown>>,
+              ) => {
+                const cached = new Map<string, unknown>();
+                const missingKeys = keys.filter((key) => {
+                  if (!cacheStore.has(key)) return true;
+
+                  cached.set(key, cacheStore.get(key));
+                  return false;
+                });
+
+                if (missingKeys.length === 0) return cached;
+
+                const loaded = await loader(missingKeys);
+                for (const [key, value] of loaded) {
+                  cacheStore.set(key, value);
+                  cached.set(key, value);
+                }
+
+                return cached;
+              },
+            ),
+          },
+        },
       ],
     }).compile();
 
     service = module.get(OrdersReportService);
     ordersService = module.get(OrdersService);
     productsService = module.get(ProductsService);
+    cacheService = module.get(CacheService);
   });
 
   afterEach(() => {
@@ -249,10 +288,13 @@ describe('OrdersReportService', () => {
 
     it('lança NotFoundException quando um pedido não possui detalhes correspondentes', async () => {
       ordersService.getOrderList.mockResolvedValue({
-        order_list: [{ order_sn: 'PEDIDO-SEM-DETAIL', order_status: OrderStatus.COMPLETED }],
+        order_list: [
+          { order_sn: 'PEDIDO-SEM-DETAIL', order_status: OrderStatus.COMPLETED },
+          { order_sn: escrowDetail.order_sn, order_status: OrderStatus.COMPLETED },
+        ],
       } as never);
       mockFetchOk({
-        response: [{ escrow_detail: { ...escrowDetail, order_sn: 'OUTRO' } }],
+        response: [{ escrow_detail: escrowDetail }],
       });
       productsService.getEspecificProductsByIds.mockResolvedValue([] as never);
 
@@ -266,6 +308,67 @@ describe('OrdersReportService', () => {
       mockFetchFail(500, 'Internal Server Error');
 
       await expect(service.getOrdersReport(getOrderListData)).rejects.toThrow(expect.objectContaining({ status: 500 }));
+    });
+
+    it('cacheia o escrow por pedido e evita nova chamada ao repetir o relatório', async () => {
+      ordersService.getOrderList.mockResolvedValue(ordersList as never);
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      const fetchSpy = mockFetchOk({ response: [{ escrow_detail: escrowDetail }] });
+
+      await service.getOrdersReport(getOrderListData);
+      await service.getOrdersReport(getOrderListData);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(cacheService.getManyOrSet).toHaveBeenCalledTimes(2);
+      expect(cacheService.getManyOrSet.mock.calls[0][0]).toEqual([
+        cache.shopeeEscrowDetailKey(getOrderListData.userId, getOrderListData.shopId, escrowDetail.order_sn),
+      ]);
+      expect(cacheService.getManyOrSet.mock.calls[0][1]).toBe(24 * 60 * 60);
+    });
+
+    it('busca na Shopee apenas os pedidos ausentes no cache, preservando a ordem solicitada', async () => {
+      const detailA = { ...escrowDetail, order_sn: 'A' };
+      const detailB = { ...escrowDetail, order_sn: 'B' };
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ response: [{ escrow_detail: detailA }] }) } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ response: [{ escrow_detail: detailB }] }),
+        } as Response);
+
+      const first = await service.getEscrowDetailsBatch({
+        userId: 'user-1',
+        shopId: 'shop-1',
+        order_ids: ['A'],
+      });
+      const second = await service.getEscrowDetailsBatch({
+        userId: 'user-1',
+        shopId: 'shop-1',
+        order_ids: ['A', 'B'],
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(JSON.parse((fetchSpy.mock.calls[1][1] as RequestInit).body as string)).toEqual({ order_sn_list: ['B'] });
+      expect(first.map((detail) => detail.order_sn)).toEqual(['A']);
+      expect(second.map((detail) => detail.order_sn)).toEqual(['A', 'B']);
+    });
+
+    it('não reutiliza escrow de outra loja', async () => {
+      const fetchSpy = mockFetchOk({ response: [{ escrow_detail: escrowDetail }] });
+
+      await service.getEscrowDetailsBatch({
+        userId: 'user-1',
+        shopId: 'shop-1',
+        order_ids: [escrowDetail.order_sn],
+      });
+      await service.getEscrowDetailsBatch({
+        userId: 'user-1',
+        shopId: 'shop-2',
+        order_ids: [escrowDetail.order_sn],
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
     it('usa uniqueProductIds sem duplicatas ao buscar produtos', async () => {

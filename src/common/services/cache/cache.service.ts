@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Env } from 'src/configs/env.schema';
@@ -11,10 +11,16 @@ const JITTER_RATIO = 0.1;
 
 type CacheLookup<T> = { status: 'hit'; value: T } | { status: 'miss' } | { status: 'unavailable' };
 
+type CacheManyLookup<T> = { status: 'ok'; values: Map<string, T>; missingKeys: string[] } | { status: 'unavailable' };
+
 type LockResult = { status: 'acquired'; token: string } | { status: 'locked' } | { status: 'unavailable' };
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function mergeValues<T>(base: Map<string, T>, extra: Map<string, T>): Map<string, T> {
+  return new Map([...base, ...extra]);
 }
 
 /**
@@ -76,6 +82,56 @@ export class CacheService {
     }
   }
 
+  /**
+   * Versão em lote do cache-aside para APIs que aceitam múltiplos itens por
+   * chamada (ex.: escrow de pedidos da Shopee).
+   *
+   * O loader recebe apenas as chaves ausentes e devolve um Map indexado pela
+   * própria chave de cache. Assim é possível manter a chamada em lote à API
+   * externa sem perder o cache individual de cada item.
+   */
+  async getManyOrSet<T>(
+    keys: string[],
+    ttlSeconds: number,
+    loader: (missingKeys: string[]) => Promise<Map<string, T>>,
+  ): Promise<Map<string, T>> {
+    if (keys.length === 0) return new Map();
+    if (!this.enabled) return loader(keys);
+
+    const firstLookup = await this.lookupMany<T>(keys);
+    if (firstLookup.status === 'unavailable') return loader(keys);
+    if (firstLookup.missingKeys.length === 0) return firstLookup.values;
+
+    const lockKey = this.batchLockKey(keys);
+    const lock = await this.acquireLock(lockKey);
+    if (lock.status === 'unavailable') {
+      return mergeValues(firstLookup.values, await loader(firstLookup.missingKeys));
+    }
+
+    if (lock.status === 'locked') {
+      const shared = await this.waitForMany<T>(keys);
+      if (shared.status === 'unavailable' || shared.missingKeys.length === 0) {
+        return shared.status === 'unavailable' ? loader(keys) : shared.values;
+      }
+
+      return mergeValues(shared.values, await loader(shared.missingKeys));
+    }
+
+    try {
+      const rechecked = await this.lookupMany<T>(keys);
+      const cached = rechecked.status === 'ok' ? rechecked.values : new Map<string, T>();
+      const missingKeys = rechecked.status === 'ok' ? rechecked.missingKeys : keys;
+
+      if (missingKeys.length === 0) return cached;
+
+      const loaded = await loader(missingKeys);
+      await this.storeMany(loaded, ttlSeconds);
+      return mergeValues(cached, loaded);
+    } finally {
+      await this.releaseLock(lockKey, lock.token);
+    }
+  }
+
   private async lookup<T>(key: string): Promise<CacheLookup<T>> {
     try {
       const value = await this.redisService.get<T>(key);
@@ -84,6 +140,42 @@ export class CacheService {
       this.logger.warn(`Falha ao ler o cache (${key}). Seguindo sem cache.`, error);
       return { status: 'unavailable' };
     }
+  }
+
+  private async lookupMany<T>(keys: string[]): Promise<CacheManyLookup<T>> {
+    try {
+      const cachedValues = await this.redisService.getMany<T>(keys);
+      const values = new Map<string, T>();
+      const missingKeys: string[] = [];
+
+      keys.forEach((key, index) => {
+        const value = cachedValues[index];
+
+        if (value === null || value === undefined) {
+          missingKeys.push(key);
+        } else {
+          values.set(key, value);
+        }
+      });
+
+      return { status: 'ok', values, missingKeys };
+    } catch (error) {
+      this.logger.warn('Falha ao ler o cache em lote. Seguindo sem cache.', error);
+      return { status: 'unavailable' };
+    }
+  }
+
+  private async waitForMany<T>(keys: string[]): Promise<CacheManyLookup<T>> {
+    let lastLookup: CacheManyLookup<T> = { status: 'unavailable' };
+
+    for (let attempt = 0; attempt < LOCK_WAIT_ATTEMPTS; attempt++) {
+      await sleep(LOCK_WAIT_INTERVAL_MS);
+
+      lastLookup = await this.lookupMany<T>(keys);
+      if (lastLookup.status === 'unavailable' || lastLookup.missingKeys.length === 0) return lastLookup;
+    }
+
+    return lastLookup;
   }
 
   private async waitForValue<T>(key: string): Promise<CacheLookup<T>> {
@@ -103,6 +195,18 @@ export class CacheService {
     } catch (error) {
       this.logger.warn(`Falha ao gravar o cache (${key}).`, error);
     }
+  }
+
+  private async storeMany<T>(values: Map<string, T>, ttlSeconds: number): Promise<void> {
+    await Promise.all([...values].map(([key, value]) => this.store(key, value, ttlSeconds)));
+  }
+
+  private batchLockKey(keys: string[]): string {
+    const digest = createHash('sha256')
+      .update([...keys].sort().join('|'))
+      .digest('hex')
+      .slice(0, 32);
+    return `cache:batch:${digest}`;
   }
 
   private async acquireLock(key: string): Promise<LockResult> {

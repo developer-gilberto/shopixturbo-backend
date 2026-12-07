@@ -7,6 +7,7 @@ jest.mock('ioredis', () => {
   return jest.fn().mockImplementation(() => {
     const instance = {
       get: jest.fn(),
+      mget: jest.fn(),
       set: jest.fn(),
       del: jest.fn(),
       eval: jest.fn(),
@@ -82,6 +83,18 @@ describe('RedisService', () => {
 
     await service.pexpire('chave', 500);
     expect(redisMock.pexpire).toHaveBeenCalledWith('chave', 500);
+  });
+
+  it('busca múltiplas chaves com MGET e desserializa os valores', async () => {
+    redisMock.mget.mockResolvedValue([JSON.stringify({ id: 1 }), null, JSON.stringify('valor')]);
+
+    await expect(service.getMany(['a', 'b', 'c'])).resolves.toEqual([{ id: 1 }, null, 'valor']);
+    expect(redisMock.mget).toHaveBeenCalledWith(['a', 'b', 'c']);
+  });
+
+  it('não chama o Redis ao buscar uma lista vazia', async () => {
+    await expect(service.getMany([])).resolves.toEqual([]);
+    expect(redisMock.mget).not.toHaveBeenCalled();
   });
 
   it('cria chave com NX e TTL', async () => {

@@ -1,5 +1,7 @@
 import { HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { Env } from 'src/configs/env.schema';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
@@ -23,6 +25,7 @@ export class OrdersReportService {
     private readonly ordersService: OrdersService,
     private readonly productsService: ProductsService,
     private readonly calculator: OrdersReportCalculator,
+    private readonly cacheService: CacheService,
   ) {
     this.getEscrowDetailsBatchPath = this.configService.getOrThrow<string>('GET_ESCROW_DETAIL_BATCH_PATH');
   }
@@ -123,6 +126,42 @@ export class OrdersReportService {
   }
 
   async getEscrowDetailsBatch(data: GetOrderEscrowDetails): Promise<OrderEscrowDetail[]> {
+    const uniqueOrderIds = [...new Set(data.order_ids)];
+
+    if (uniqueOrderIds.length === 0) return [];
+
+    const keyByOrderId = new Map(
+      uniqueOrderIds.map((orderId) => [orderId, cache.shopeeEscrowDetailKey(data.userId, data.shopId, orderId)]),
+    );
+    const orderIdByKey = new Map([...keyByOrderId].map(([orderId, key]) => [key, orderId]));
+
+    const escrowByKey = await this.cacheService.getManyOrSet<OrderEscrowDetail>(
+      [...keyByOrderId.values()],
+      cache.shopeeEscrowDetailTTL,
+      async (missingKeys) => {
+        const details = await this.fetchEscrowDetailsBatch({
+          userId: data.userId,
+          shopId: data.shopId,
+          order_ids: missingKeys.map((key) => orderIdByKey.get(key)!),
+        });
+
+        return new Map(
+          details.map((detail) => [cache.shopeeEscrowDetailKey(data.userId, data.shopId, detail.order_sn), detail]),
+        );
+      },
+    );
+
+    const details: OrderEscrowDetail[] = [];
+
+    for (const orderId of uniqueOrderIds) {
+      const detail = escrowByKey.get(keyByOrderId.get(orderId)!);
+      if (detail) details.push(detail);
+    }
+
+    return details;
+  }
+
+  private async fetchEscrowDetailsBatch(data: GetOrderEscrowDetails): Promise<OrderEscrowDetail[]> {
     const cachedTokenAndShopId = await this.shopeeTokenService.getValidAccessToken(data.userId, data.shopId);
 
     const signedUrl = this.shopeeAuthService.generateSignedUrl({

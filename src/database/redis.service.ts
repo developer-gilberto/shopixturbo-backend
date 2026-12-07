@@ -20,6 +20,14 @@ export class RedisService {
     return data ? JSON.parse(data) : null;
   }
 
+  /** Busca várias chaves em uma única chamada MGET, preservando a ordem. */
+  async getMany<T>(keys: string[]): Promise<(T | null)[]> {
+    if (keys.length === 0) return [];
+
+    const values = await this.redisClient.mget(keys);
+    return values.map((value) => (value ? JSON.parse(value) : null));
+  }
+
   async set(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
     const serialized = JSON.stringify(value);
     if (ttlSeconds) {

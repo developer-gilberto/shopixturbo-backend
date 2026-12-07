@@ -5,6 +5,7 @@ import { applyCacheJitter, CacheService } from './cache.service';
 describe('CacheService', () => {
   let redis: {
     get: jest.Mock;
+    getMany: jest.Mock;
     set: jest.Mock;
     setNx: jest.Mock;
     compareAndDelete: jest.Mock;
@@ -20,6 +21,7 @@ describe('CacheService', () => {
   beforeEach(() => {
     redis = {
       get: jest.fn().mockResolvedValue(null),
+      getMany: jest.fn().mockResolvedValue([]),
       set: jest.fn().mockResolvedValue(undefined),
       setNx: jest.fn().mockResolvedValue(true),
       compareAndDelete: jest.fn().mockResolvedValue(undefined),
@@ -137,6 +139,96 @@ describe('CacheService', () => {
     await expect(service.getOrSet('chave', 60, loader)).resolves.toBe('valor');
 
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  describe('getManyOrSet', () => {
+    it('executa o loader em lote sem tocar no Redis quando o cache está desabilitado', async () => {
+      const service = createService(false);
+      const loader = jest.fn().mockResolvedValue(new Map([['a', 1]]));
+
+      await expect(service.getManyOrSet(['a'], 60, loader)).resolves.toEqual(new Map([['a', 1]]));
+
+      expect(loader).toHaveBeenCalledWith(['a']);
+      expect(redis.getMany).not.toHaveBeenCalled();
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it('retorna valores em cache e carrega apenas as chaves ausentes', async () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      redis.getMany.mockResolvedValue([{ id: 1 }, null]);
+      const loader = jest.fn().mockResolvedValue(new Map([['b', { id: 2 }]]));
+      const service = createService();
+
+      const result = await service.getManyOrSet(['a', 'b'], 100, loader);
+
+      expect(loader).toHaveBeenCalledWith(['b']);
+      expect([...result]).toEqual([
+        ['a', { id: 1 }],
+        ['b', { id: 2 }],
+      ]);
+      expect(redis.set).toHaveBeenCalledTimes(1);
+      expect(redis.set).toHaveBeenCalledWith('b', { id: 2 }, 100);
+      expect(redis.setNx).toHaveBeenCalledWith(expect.stringContaining('cache:batch:'), expect.any(String), 15);
+      expect(redis.compareAndDelete).toHaveBeenCalledWith(expect.stringContaining('cache:batch:'), expect.any(String));
+    });
+
+    it('não executa o loader quando todas as chaves estão em cache', async () => {
+      redis.getMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+      const loader = jest.fn();
+      const service = createService();
+
+      const result = await service.getManyOrSet(['a', 'b'], 60, loader);
+
+      expect(loader).not.toHaveBeenCalled();
+      expect(redis.setNx).not.toHaveBeenCalled();
+      expect([...result.keys()]).toEqual(['a', 'b']);
+    });
+
+    it('faz o double-check após adquirir o lock e evita loader duplicado', async () => {
+      redis.getMany.mockResolvedValueOnce([null, null]).mockResolvedValueOnce([{ id: 1 }, { id: 2 }]);
+      const loader = jest.fn();
+      const service = createService();
+
+      const result = await service.getManyOrSet(['a', 'b'], 60, loader);
+
+      expect(loader).not.toHaveBeenCalled();
+      expect(redis.set).not.toHaveBeenCalled();
+      expect([...result.values()]).toEqual([{ id: 1 }, { id: 2 }]);
+    });
+
+    it('degrada para o loader em lote quando o MGET falha', async () => {
+      redis.getMany.mockRejectedValue(new Error('Redis indisponível'));
+      const loader = jest.fn().mockResolvedValue(new Map([['a', 1]]));
+      const service = createService();
+
+      await expect(service.getManyOrSet(['a', 'b'], 60, loader)).resolves.toEqual(new Map([['a', 1]]));
+
+      expect(loader).toHaveBeenCalledWith(['a', 'b']);
+      expect(redis.setNx).not.toHaveBeenCalled();
+    });
+
+    it('propaga erro do loader em lote e libera o lock', async () => {
+      redis.getMany.mockResolvedValue([null]);
+      const loader = jest.fn().mockRejectedValue(new Error('falha Shopee'));
+      const service = createService();
+
+      await expect(service.getManyOrSet(['a'], 60, loader)).rejects.toThrow('falha Shopee');
+
+      expect(redis.set).not.toHaveBeenCalled();
+      expect(redis.compareAndDelete).toHaveBeenCalledWith(expect.stringContaining('cache:batch:'), expect.any(String));
+    });
+
+    it('aguarda o valor compartilhado quando outro processo está carregando em lote', async () => {
+      redis.getMany.mockResolvedValueOnce([null, null]).mockResolvedValue([{ id: 1 }, { id: 2 }]);
+      redis.setNx.mockResolvedValue(false);
+      const loader = jest.fn();
+      const service = createService();
+
+      const result = await service.getManyOrSet(['a', 'b'], 60, loader);
+
+      expect(loader).not.toHaveBeenCalled();
+      expect([...result.values()]).toEqual([{ id: 1 }, { id: 2 }]);
+    });
   });
 
   it('nunca reduz o TTL ao aplicar jitter', () => {

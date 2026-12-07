@@ -63,6 +63,17 @@ export const cache = {
     ].join(':');
   },
 
+  /**
+   * TTL do escrow por pedido. Os valores financeiros de um pedido são
+   * basicamente imutáveis depois da conclusão, então 24h reduz drasticamente o
+   * consumo de quota sem deixar os relatórios excessivamente defasados em caso
+   * de devolução/estorno.
+   */
+  shopeeEscrowDetailTTL: constants.ONE_HOUR_IN_SECONDS * 24,
+
+  shopeeEscrowDetailKey: (userId: string, shopId: string, orderSn: string) =>
+    `shopee:escrow_detail:v1:${userId}:${shopId}:${orderSn}`,
+
   rateLimitKey: (resource: string, shopId: string) => `rate_limit:${resource}:${shopId}`,
   shopeeRateLimit: 5,
   shopeeRateLimitWindowMs: 2000,
