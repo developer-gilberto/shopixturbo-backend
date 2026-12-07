@@ -12,7 +12,7 @@ describe('OrdersService', () => {
   let service: OrdersService;
   let shopeeTokenService: jest.Mocked<ShopeeTokenService>;
   let shopeeAuthService: jest.Mocked<ShopeeAuthService>;
-  let cacheService: { getOrSet: jest.Mock };
+  let cacheService: { getOrSet: jest.Mock; getManyOrSet: jest.Mock };
 
   // Cache em memória para validar o comportamento de hit/miss sem Redis real.
   const cacheStore = new Map<string, unknown>();
@@ -58,6 +58,31 @@ describe('OrdersService', () => {
               cacheStore.set(key, value);
               return value;
             }),
+            getManyOrSet: jest.fn(
+              async (
+                keys: string[],
+                _ttl: number,
+                loader: (missingKeys: string[]) => Promise<Map<string, unknown>>,
+              ) => {
+                const cached = new Map<string, unknown>();
+                const missingKeys = keys.filter((key) => {
+                  if (!cacheStore.has(key)) return true;
+
+                  cached.set(key, cacheStore.get(key));
+                  return false;
+                });
+
+                if (missingKeys.length === 0) return cached;
+
+                const loaded = await loader(missingKeys);
+                for (const [key, value] of loaded) {
+                  cacheStore.set(key, value);
+                  cached.set(key, value);
+                }
+
+                return cached;
+              },
+            ),
           },
         },
       ],
@@ -393,6 +418,72 @@ describe('OrdersService', () => {
 
       const fetchCall = (global.fetch as jest.Mock).mock.calls[0][0] as string;
       expect(fetchCall).toContain('response_optional_fields=');
+    });
+
+    it('deve reutilizar o cache de detalhes em chamadas idênticas', async () => {
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest
+          .fn()
+          .mockResolvedValue({ response: { order_list: [{ order_sn: 'ORDER-1' }, { order_sn: 'ORDER-2' }] } }),
+      } as never);
+
+      const first = await service.getOrderDetails(orderDetailsData);
+      const second = await service.getOrderDetails(orderDetailsData);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+    });
+
+    it('deve buscar na Shopee apenas os pedidos ausentes no cache', async () => {
+      const fetchMock = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({ response: { order_list: [{ order_sn: 'ORDER-1' }] } }),
+        } as never)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({ response: { order_list: [{ order_sn: 'ORDER-2' }] } }),
+        } as never);
+
+      const first = await service.getOrderDetails({ ...orderDetailsData, order_id_list: ['ORDER-1'] });
+      const second = await service.getOrderDetails({
+        ...orderDetailsData,
+        order_id_list: ['ORDER-1', 'ORDER-2'],
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      const secondUrl = (fetchMock.mock.calls[1] as [string])[0];
+      expect(secondUrl).toContain('order_sn_list=ORDER-2');
+      expect(secondUrl).not.toContain('order_sn_list=ORDER-1');
+
+      expect(first.order_list).toEqual([{ order_sn: 'ORDER-1' }]);
+      expect(second.order_list).toEqual([{ order_sn: 'ORDER-1' }, { order_sn: 'ORDER-2' }]);
+    });
+
+    it('deve usar TTL de 10 minutos para os detalhes', async () => {
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: {} }),
+      } as never);
+
+      await service.getOrderDetails(orderDetailsData);
+
+      expect(cacheService.getManyOrSet.mock.calls[0][1]).toBe(600);
+    });
+
+    it('não reutiliza detalhes de outra loja', async () => {
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: { order_list: [{ order_sn: 'ORDER-1' }] } }),
+      } as never);
+
+      await service.getOrderDetails({ ...orderDetailsData, order_id_list: ['ORDER-1'] });
+      await service.getOrderDetails({ ...orderDetailsData, shopId: 'shop-2', order_id_list: ['ORDER-1'] });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 });

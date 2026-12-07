@@ -72,7 +72,7 @@ ShopixTurbo Backend é uma API RESTful desenvolvida com NestJS para integração
 - **Validação de Dados**: Pipe global de validação com class-validator e validação de variáveis de ambiente com Zod
 - **Queue System**: Processamento assíncrono de tarefas com Redis + BullMQ (e-mail e sincronização automática de produtos)
 - **Rate Limiting**: Controle de requisições à API da Shopee durante a sincronização (`RateLimitService`)
-- **Cache**: Redis para cache de usuário, tokens Shopee, dados completos da loja, páginas da listagem de pedidos, escrow por pedido e controle de rate limit
+- **Cache**: Redis para cache de usuário, tokens Shopee, dados completos da loja, páginas da listagem de pedidos, detalhes e escrow por pedido e controle de rate limit
 
 ---
 
@@ -710,6 +710,7 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 | `shopee:access_token:{userId}:{shopId}`    | Access token Shopee descriptografado | 3 horas |
 | `shopee:full_shop:{userId}:{shopId}`       | Dados completos da loja          | 1 hora   |
 | `shopee:orders:list:v1:{...}`              | Página da listagem de pedidos da Shopee (por janela/cursor) | 4 min (`interval_days=1`) / 5 min (demais) |
+| `shopee:order_detail:v1:{userId}:{shopId}:{orderSn}` | Detalhes individuais do pedido | 10 minutos |
 | `shopee:escrow_detail:v1:{userId}:{shopId}:{orderSn}` | Escrow (financeiro) individual do pedido | 24 horas |
 | `rate_limit:{resource}:{shopId}:{janela}`  | Contador de requisições          | 2 s      |
 
@@ -717,6 +718,7 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 - O token Shopee é renovado automaticamente quando expira no banco e então armazenado no cache.
 - A listagem de pedidos usa cache-aside com lock no Redis para evitar stampede. A chave é ancorada em um bucket de tempo igual ao TTL (`240s` para "hoje" e `300s` para 7/15/30 dias), mantendo `time_from`/`time_to` estáveis durante a reutilização.
 - O cache de pedidos guarda apenas o payload da Shopee; custos, impostos e lucro continuam sendo calculados com os dados atuais do banco.
+- Os detalhes do pedido são cacheados **por pedido** (`orderSn`) com TTL de 10 min: apenas os pedidos ausentes no cache são enviados em uma única chamada `get_order_detail`.
 - O escrow é cacheado **por pedido** (`orderSn`) e não por lote: ao gerar o relatório, apenas os pedidos ausentes no cache são enviados em uma única chamada `get_escrow_detail_batch`. Pedidos sem escrow disponível não são cacheados negativamente, então voltam a ser consultados nas próximas requisições.
 - O cache em lote usa um lock único por conjunto de chaves para evitar stampede, mantendo o ganho de quota do batch da Shopee.
 - Falhas do Redis degradam para consulta direta à Shopee, sem derrubar a rota.

@@ -7,6 +7,7 @@ import { constants } from './constants.config';
 // percepção de atualização do usuário.
 const ORDER_LIST_TTL_TODAY_SECONDS = 240;
 const ORDER_LIST_TTL_DEFAULT_SECONDS = 300;
+const ORDER_DETAIL_TTL_SECONDS = 60 * 10;
 
 export const cache = {
   userMeTTL: 60 * 5, // 5 minutos em segundos
@@ -62,6 +63,16 @@ export const cache = {
       cursorKey,
     ].join(':');
   },
+
+  /**
+   * TTL dos detalhes do pedido. Como os detalhes mudam com o andamento do
+   * pedido (status, rastreio, pacotes), o cache é curto para manter a tela
+   * atualizada sem repetir chamadas em navegações próximas.
+   */
+  shopeeOrderDetailTTL: ORDER_DETAIL_TTL_SECONDS,
+
+  shopeeOrderDetailKey: (userId: string, shopId: string, orderSn: string) =>
+    `shopee:order_detail:v1:${userId}:${shopId}:${orderSn}`,
 
   /**
    * TTL do escrow por pedido. Os valores financeiros de um pedido são

@@ -26,6 +26,16 @@ export interface ShopeeOrderListResult {
   next_cursor: string | null;
 }
 
+export interface ShopeeOrderDetail {
+  order_sn: string;
+  [key: string]: unknown;
+}
+
+export interface ShopeeOrderDetailsResult {
+  order_list: ShopeeOrderDetail[];
+  [key: string]: unknown;
+}
+
 type WindowCursor = string | null;
 
 const COMPOSITE_CURSOR_VERSION = 1;
@@ -218,7 +228,43 @@ export class OrdersService {
     };
   }
 
-  async getOrderDetails(data: GetOrderDetails) {
+  async getOrderDetails(data: GetOrderDetails): Promise<ShopeeOrderDetailsResult> {
+    const uniqueOrderIds = [...new Set(data.order_id_list)];
+
+    if (uniqueOrderIds.length === 0) return { order_list: [] };
+
+    const keyByOrderId = new Map(
+      uniqueOrderIds.map((orderId) => [orderId, cache.shopeeOrderDetailKey(data.userId, data.shopId, orderId)]),
+    );
+    const orderIdByKey = new Map([...keyByOrderId].map(([orderId, key]) => [key, orderId]));
+
+    const detailsByKey = await this.cacheService.getManyOrSet<ShopeeOrderDetail>(
+      [...keyByOrderId.values()],
+      cache.shopeeOrderDetailTTL,
+      async (missingKeys) => {
+        const response = await this.fetchOrderDetails({
+          userId: data.userId,
+          shopId: data.shopId,
+          order_id_list: missingKeys.map((key) => orderIdByKey.get(key)!),
+        });
+
+        return new Map(
+          (response.order_list ?? []).map((detail) => [
+            cache.shopeeOrderDetailKey(data.userId, data.shopId, detail.order_sn),
+            detail,
+          ]),
+        );
+      },
+    );
+
+    const orderList = uniqueOrderIds
+      .map((orderId) => detailsByKey.get(keyByOrderId.get(orderId)!))
+      .filter((detail): detail is ShopeeOrderDetail => detail !== undefined);
+
+    return { order_list: orderList };
+  }
+
+  private async fetchOrderDetails(data: GetOrderDetails): Promise<ShopeeOrderDetailsResult> {
     const cachedTokenAndShopId = await this.shopeeTokenService.getValidAccessToken(data.userId, data.shopId);
 
     const signedUrl = this.shopeeAuthService.generateSignedUrl({
@@ -243,8 +289,8 @@ export class OrdersService {
       });
     }
 
-    const ordersDetails = await response.json();
+    const ordersDetails = (await response.json()) as { response?: ShopeeOrderDetailsResult };
 
-    return ordersDetails.response;
+    return ordersDetails.response ?? { order_list: [] };
   }
 }
