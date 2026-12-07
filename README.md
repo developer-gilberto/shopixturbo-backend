@@ -714,6 +714,7 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 | `shopee:orders:list:v1:{...}`              | Página da listagem de pedidos da Shopee (por janela/cursor) | 4 min (`interval_days=1`) / 5 min (demais) |
 | `shopee:order_detail:v1:{userId}:{shopId}:{orderSn}` | Detalhes individuais do pedido | 10 minutos |
 | `shopee:escrow_detail:v1:{userId}:{shopId}:{orderSn}` | Escrow (financeiro) individual do pedido | 24 horas |
+| `orders:report:v1:{shopId}:{userId}:...`   | Relatório composto de pedidos (listagem + escrow + custos/impostos) | 45 segundos |
 | `rate_limit:{resource}:{shopId}:{janela}`  | Contador de requisições          | 2 s      |
 
 - O cache de usuário é invalidado quando os dados do usuário são atualizados.
@@ -724,6 +725,9 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 - Os detalhes do pedido são cacheados **por pedido** (`orderSn`) com TTL de 10 min: apenas os pedidos ausentes no cache são enviados em uma única chamada `get_order_detail`.
 - O escrow é cacheado **por pedido** (`orderSn`) e não por lote: ao gerar o relatório, apenas os pedidos ausentes no cache são enviados em uma única chamada `get_escrow_detail_batch`. Pedidos sem escrow disponível não são cacheados negativamente, então voltam a ser consultados nas próximas requisições.
 - O cache em lote usa um lock único por conjunto de chaves para evitar stampede, mantendo o ganho de quota do batch da Shopee.
+- O relatório composto (`GET /report/orders/:shop_id`) é cacheado por 45 segundos, com a chave incluindo todos os parâmetros que alteram a resposta (filtros, `offset`, `page_size`, cursor). Ele é a única camada que mistura dados da Shopee com dados do banco, então é curto por design.
+- Ao atualizar custo/impostos de produtos (`PATCH /products/cost-taxes/:shop_id`), todas as entradas `orders:report:v1:{shopId}:*` da loja são invalidadas via SCAN, para que o próximo relatório reflita o novo custo imediatamente.
+- Fase 5 é opcional: pode ser desligada removendo o `getOrSet` de `getOrdersReport` sem afetar as demais camadas.
 - Falhas do Redis degradam para consulta direta à Shopee, sem derrubar a rota.
 - O cache pode ser desativado temporariamente com `CACHE_ENABLED=false`.
 - O `RateLimitService` usa `INCR` + `PEXPIRE` no Redis e é aplicado às chamadas da Shopee durante a sincronização (limite de `5` requisições a cada `2` segundos por loja).

@@ -9,6 +9,7 @@ describe('CacheService', () => {
     set: jest.Mock;
     setNx: jest.Mock;
     compareAndDelete: jest.Mock;
+    deleteByPrefix: jest.Mock;
   };
 
   function createService(cacheEnabled = true): CacheService {
@@ -25,6 +26,7 @@ describe('CacheService', () => {
       set: jest.fn().mockResolvedValue(undefined),
       setNx: jest.fn().mockResolvedValue(true),
       compareAndDelete: jest.fn().mockResolvedValue(undefined),
+      deleteByPrefix: jest.fn().mockResolvedValue(undefined),
     };
   });
 
@@ -228,6 +230,31 @@ describe('CacheService', () => {
 
       expect(loader).not.toHaveBeenCalled();
       expect([...result.values()]).toEqual([{ id: 1 }, { id: 2 }]);
+    });
+  });
+
+  describe('invalidateByPrefix', () => {
+    it('remove as chaves com o prefixo informado', async () => {
+      const service = createService();
+
+      await service.invalidateByPrefix('orders:report:v1:shop-1:');
+
+      expect(redis.deleteByPrefix).toHaveBeenCalledWith('orders:report:v1:shop-1:');
+    });
+
+    it('não toca no Redis quando o cache está desabilitado', async () => {
+      const service = createService(false);
+
+      await service.invalidateByPrefix('orders:report:v1:shop-1:');
+
+      expect(redis.deleteByPrefix).not.toHaveBeenCalled();
+    });
+
+    it('não propaga falhas do Redis', async () => {
+      redis.deleteByPrefix.mockRejectedValue(new Error('Redis indisponível'));
+      const service = createService();
+
+      await expect(service.invalidateByPrefix('orders:report:v1:shop-1:')).resolves.toBeUndefined();
     });
   });
 

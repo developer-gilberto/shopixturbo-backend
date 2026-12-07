@@ -132,6 +132,22 @@ export class CacheService {
     }
   }
 
+  /**
+   * Invalida todas as entradas cujo prefixo seja informado.
+   *
+   * Usado quando dados do banco (ex.: custos/impostos) mudam e o relatório
+   * composto precisa ser recalculado imediatamente, sem esperar o TTL.
+   */
+  async invalidateByPrefix(prefix: string): Promise<void> {
+    if (!this.enabled) return;
+
+    try {
+      await this.redisService.deleteByPrefix(prefix);
+    } catch (error) {
+      this.logger.warn(`Falha ao invalidar o cache (${prefix}).`, error);
+    }
+  }
+
   private async lookup<T>(key: string): Promise<CacheLookup<T>> {
     try {
       const value = await this.redisService.get<T>(key);

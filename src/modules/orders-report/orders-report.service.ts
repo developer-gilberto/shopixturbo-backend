@@ -31,6 +31,23 @@ export class OrdersReportService {
   }
 
   async getOrdersReport(data: GetOrderList): Promise<OrdersReportResponseDTO> {
+    const cacheKey = cache.ordersReportKey({
+      userId: data.userId,
+      shopId: data.shopId,
+      intervalDays: data.interval_days,
+      orderStatus: data.order_status,
+      timeRangeField: data.time_range_field,
+      offset: data.offset,
+      pageSize: data.page_size,
+      cursor: data.cursor,
+      optionalFields: data.response_optional_fields,
+      logisticsChannelId: data.logistics_channel_id,
+    });
+
+    return this.cacheService.getOrSet(cacheKey, cache.ordersReportTTL, () => this.buildOrdersReport(data));
+  }
+
+  private async buildOrdersReport(data: GetOrderList): Promise<OrdersReportResponseDTO> {
     const ordersList = await this.ordersService.getOrderList(data);
 
     if (!ordersList.order_list?.length) {

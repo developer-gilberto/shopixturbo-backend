@@ -1,6 +1,8 @@
 import { BadRequestException, HttpException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
 import { ItemStatus } from './products.enum';
@@ -12,6 +14,7 @@ describe('ProductsService', () => {
   let shopeeTokenService: jest.Mocked<ShopeeTokenService>;
   let shopeeAuthService: jest.Mocked<ShopeeAuthService>;
   let productsRepo: jest.Mocked<ProductsRepository>;
+  let cacheService: { invalidateByPrefix: jest.Mock };
 
   const tokenAndShopId = { access_token: 'token-1', external_shop_id: '123' };
   const fetchMock = jest.fn();
@@ -50,6 +53,10 @@ describe('ProductsService', () => {
             getSpecificProductById: jest.fn(),
           },
         },
+        {
+          provide: CacheService,
+          useValue: { invalidateByPrefix: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -57,6 +64,7 @@ describe('ProductsService', () => {
     shopeeTokenService = module.get(ShopeeTokenService);
     shopeeAuthService = module.get(ShopeeAuthService);
     productsRepo = module.get(ProductsRepository);
+    cacheService = module.get(CacheService);
 
     shopeeTokenService.getValidAccessToken.mockResolvedValue(tokenAndShopId as never);
   });
@@ -269,6 +277,21 @@ describe('ProductsService', () => {
 
       expect(productsRepo.updateCostAndTaxes).toHaveBeenCalledWith('s1', products);
       expect(result).toEqual({ message: '2 produtos foram atualizados.' });
+    });
+
+    it('invalida o cache de relatórios da loja após atualizar custos e impostos', async () => {
+      productsRepo.updateCostAndTaxes.mockResolvedValue([{}] as never);
+
+      await service.updateCostAndTaxes('u1', 's1', { products: [{ id: 1 }] } as never);
+
+      expect(cacheService.invalidateByPrefix).toHaveBeenCalledWith(cache.ordersReportPrefix('s1'));
+    });
+
+    it('não invalida o cache quando a atualização é rejeitada', async () => {
+      const data = { products: Array.from({ length: 101 }, () => ({})) } as never;
+
+      await expect(service.updateCostAndTaxes('u1', 's1', data)).rejects.toThrow(BadRequestException);
+      expect(cacheService.invalidateByPrefix).not.toHaveBeenCalled();
     });
   });
 

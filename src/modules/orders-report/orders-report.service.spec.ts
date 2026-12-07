@@ -17,7 +17,7 @@ describe('OrdersReportService', () => {
   let service: OrdersReportService;
   let ordersService: jest.Mocked<OrdersService>;
   let productsService: jest.Mocked<ProductsService>;
-  let cacheService: { getManyOrSet: jest.Mock };
+  let cacheService: { getOrSet: jest.Mock; getManyOrSet: jest.Mock; invalidateByPrefix: jest.Mock };
 
   // Cache em memória para validar hit/miss e carregamento apenas dos ausentes.
   const cacheStore = new Map<string, unknown>();
@@ -183,6 +183,13 @@ describe('OrdersReportService', () => {
         {
           provide: CacheService,
           useValue: {
+            getOrSet: jest.fn(async (key: string, _ttl: number, loader: () => Promise<unknown>) => {
+              if (cacheStore.has(key)) return cacheStore.get(key);
+
+              const value = await loader();
+              cacheStore.set(key, value);
+              return value;
+            }),
             getManyOrSet: jest.fn(
               async (
                 keys: string[],
@@ -319,11 +326,53 @@ describe('OrdersReportService', () => {
       await service.getOrdersReport(getOrderListData);
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(cacheService.getManyOrSet).toHaveBeenCalledTimes(2);
+      expect(cacheService.getManyOrSet).toHaveBeenCalledTimes(1);
       expect(cacheService.getManyOrSet.mock.calls[0][0]).toEqual([
         cache.shopeeEscrowDetailKey(getOrderListData.userId, getOrderListData.shopId, escrowDetail.order_sn),
       ]);
       expect(cacheService.getManyOrSet.mock.calls[0][1]).toBe(24 * 60 * 60);
+    });
+
+    it('cacheia o relatório composto e não recalcula em chamadas repetidas', async () => {
+      ordersService.getOrderList.mockResolvedValue(ordersList as never);
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      mockFetchOk({ response: [{ escrow_detail: escrowDetail }] });
+
+      const first = await service.getOrdersReport(getOrderListData);
+      const second = await service.getOrdersReport(getOrderListData);
+
+      expect(second).toEqual(first);
+      expect(ordersService.getOrderList).toHaveBeenCalledTimes(1);
+      expect(productsService.getEspecificProductsByIds).toHaveBeenCalledTimes(1);
+      expect(cacheService.getOrSet).toHaveBeenCalledWith(
+        cache.ordersReportKey({
+          userId: 'user-1',
+          shopId: 'shop-1',
+          intervalDays: 7,
+          orderStatus: OrderStatus.COMPLETED,
+          timeRangeField: TimeRangeField.CREATE_TIME,
+          offset: 0,
+          pageSize: 20,
+        }),
+        45,
+        expect.any(Function),
+      );
+    });
+
+    it('usa parâmetros diferentes (cursor/página) em chaves de relatório distintas', () => {
+      const base = {
+        userId: 'user-1',
+        shopId: 'shop-1',
+        intervalDays: 7,
+        orderStatus: OrderStatus.COMPLETED,
+        timeRangeField: TimeRangeField.CREATE_TIME,
+        offset: 0,
+        pageSize: 20,
+      };
+
+      expect(cache.ordersReportKey(base)).not.toEqual(cache.ordersReportKey({ ...base, cursor: 'abc' }));
+      expect(cache.ordersReportKey(base)).not.toEqual(cache.ordersReportKey({ ...base, offset: 20 }));
+      expect(cache.ordersReportKey(base).startsWith(cache.ordersReportPrefix('shop-1'))).toBe(true);
     });
 
     it('busca na Shopee apenas os pedidos ausentes no cache, preservando a ordem solicitada', async () => {

@@ -1,5 +1,7 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { constants } from 'src/configs/constants.config';
 import { Env } from 'src/configs/env.schema';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
@@ -25,6 +27,7 @@ export class ProductsService {
     private readonly shopeeTokenService: ShopeeTokenService,
     private readonly shopeeAuthService: ShopeeAuthService,
     private readonly productsRepo: ProductsRepository,
+    private readonly cacheService: CacheService,
   ) {
     this.getProductListPath = this.configService.getOrThrow<string>('GET_ITEM_LIST_PATH');
     this.getProductInfoPath = this.configService.getOrThrow<string>('GET_ITEM_BASE_INFO_PATH');
@@ -166,6 +169,10 @@ export class ProductsService {
     }
 
     const totalUpdatedProducts = await this.productsRepo.updateCostAndTaxes(shopId, data.products);
+
+    // Custos/impostos alimentam o relatório composto; invalida para refletir
+    // imediatamente sem esperar o TTL curto.
+    await this.cacheService.invalidateByPrefix(cache.ordersReportPrefix(shopId));
 
     return {
       message: `${totalUpdatedProducts.length} produtos foram atualizados.`,

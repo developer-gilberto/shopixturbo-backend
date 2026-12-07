@@ -8,6 +8,9 @@ import { constants } from './constants.config';
 const ORDER_LIST_TTL_TODAY_SECONDS = 240;
 const ORDER_LIST_TTL_DEFAULT_SECONDS = 300;
 const ORDER_DETAIL_TTL_SECONDS = 60 * 10;
+// Relatório composto: curto o suficiente para refletir novos pedidos, mas
+// evita recalcular custos/impostos em navegações e paginação próximas.
+const ORDERS_REPORT_TTL_SECONDS = 45;
 
 export const cache = {
   userMeTTL: 60 * 5, // 5 minutos em segundos
@@ -90,6 +93,50 @@ export const cache = {
 
   shopeeEscrowDetailKey: (userId: string, shopId: string, orderSn: string) =>
     `shopee:escrow_detail:v1:${userId}:${shopId}:${orderSn}`,
+
+  /**
+   * Cache do relatório composto (listagem + escrow + custos/impostos).
+   *
+   * A chave começa pela loja para permitir invalidar tudo da loja quando os
+   * custos ou impostos de produtos forem atualizados, e inclui todos os
+   * parâmetros que alteram a resposta (filtros, paginação e cursor).
+   */
+  ordersReportTTL: ORDERS_REPORT_TTL_SECONDS,
+
+  ordersReportPrefix: (shopId: string) => `orders:report:v1:${shopId}:`,
+
+  ordersReportKey: (params: {
+    userId: string;
+    shopId: string;
+    intervalDays: number;
+    orderStatus: string;
+    timeRangeField: string;
+    offset: number;
+    pageSize: number;
+    cursor?: string;
+    optionalFields?: string;
+    logisticsChannelId?: number;
+  }) => {
+    const cursorKey = params.cursor ? createHash('sha256').update(params.cursor).digest('hex').slice(0, 24) : 'first';
+    const fieldsKey = params.optionalFields
+      ? createHash('sha256').update(params.optionalFields).digest('hex').slice(0, 16)
+      : 'default';
+
+    return [
+      'orders:report',
+      'v1',
+      params.shopId,
+      params.userId,
+      params.intervalDays,
+      params.orderStatus,
+      params.timeRangeField,
+      params.offset,
+      params.pageSize,
+      params.logisticsChannelId ?? 'all',
+      fieldsKey,
+      cursorKey,
+    ].join(':');
+  },
 
   rateLimitKey: (resource: string, shopId: string) => `rate_limit:${resource}:${shopId}`,
   shopeeRateLimit: 5,
