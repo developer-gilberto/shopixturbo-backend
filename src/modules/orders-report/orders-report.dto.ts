@@ -1,6 +1,7 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsString } from 'class-validator';
+import { OrdersListDTO } from '../orders/orders.dto';
 
 export class OrderItemBreakdownDTO {
   @ApiProperty({
@@ -288,6 +289,47 @@ export class OrdersReportResponseDTO {
     description: 'Detalhes da paginação retornados pela API de lista de pedidos da Shopee.',
   })
   pagination: OrdersReportPaginationDTO;
+}
+
+export class OrdersTotalsQueryDTO extends OmitType(OrdersListDTO, ['offset', 'page_size', 'cursor'] as const) {}
+
+export class ProductRankItemDTO {
+  @ApiProperty({ example: 885178163 })
+  item_id: number;
+
+  @ApiProperty({ example: 'Mouse' })
+  name: string;
+
+  @ApiProperty({ example: 'mouse-sku' })
+  sku: string;
+
+  @ApiProperty({ example: 3, description: 'Quantidade vendida no período.' })
+  quantity: number;
+
+  @ApiProperty({ example: 104.7, description: 'Receita do produto no período.' })
+  revenue: number;
+
+  @ApiProperty({
+    example: 30.4,
+    description: 'Lucro líquido do produto no período, com tarifa Shopee e frete rateados pela receita.',
+  })
+  net_profit: number;
+}
+
+export class OrdersTotalsResponseDTO {
+  @ApiProperty({
+    type: () => OrdersReportSummaryDTO,
+    description: 'Totalizadores de todos os pedidos do período (todas as páginas), não só da página atual.',
+  })
+  summary: OrdersReportSummaryDTO;
+
+  @ApiProperty({
+    description: 'Top 10 produtos do período por quantidade vendida e por lucro líquido.',
+  })
+  product_rankings: {
+    topSelling: ProductRankItemDTO[];
+    topProfitable: ProductRankItemDTO[];
+  };
 }
 
 // ─── Resposta da API Shopee: get_escrow_detail_batch ─────

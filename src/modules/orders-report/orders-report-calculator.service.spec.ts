@@ -441,6 +441,84 @@ describe('OrdersReportCalculator', () => {
     });
   });
 
+  describe('calculateProductRankings', () => {
+    const makeOrder = (
+      orderSn: string,
+      items: { itemId: number; name: string; quantity: number; revenueCents: number; netProfitCents: number | null }[],
+      sharedCosts: { commissionFeeCents?: number; shippingFeeCents?: number } = {},
+    ) =>
+      ({
+        orderSn,
+        commissionFeeCents: sharedCosts.commissionFeeCents ?? 0,
+        shippingFeeCents: sharedCosts.shippingFeeCents ?? 0,
+        itemsBreakdown: items.map(({ name, ...item }) => ({ ...item, itemName: name, sku: `${name}-sku` })),
+      }) as never;
+
+    it('agrega quantidade, receita e lucro por produto entre pedidos', () => {
+      const result = calculator.calculateProductRankings(
+        [
+          makeOrder('A', [{ itemId: 1, name: 'Mouse', quantity: 1, revenueCents: 3490, netProfitCents: 1790 }]),
+          makeOrder('B', [{ itemId: 1, name: 'Mouse', quantity: 2, revenueCents: 6980, netProfitCents: 3580 }]),
+        ],
+        10,
+      );
+
+      expect(result.topSelling).toEqual([
+        { itemId: 1, name: 'Mouse', sku: 'Mouse-sku', quantity: 3, revenueCents: 10470, netProfitCents: 5370 },
+      ]);
+      expect(result.topProfitable).toEqual(result.topSelling);
+    });
+
+    it('rateia tarifa Shopee e frete pelo peso da receita de cada item', () => {
+      const result = calculator.calculateProductRankings(
+        [
+          makeOrder(
+            'A',
+            [
+              { itemId: 1, name: 'Caro', quantity: 1, revenueCents: 7500, netProfitCents: 0 },
+              { itemId: 2, name: 'Barato', quantity: 1, revenueCents: 2500, netProfitCents: 0 },
+            ],
+            { commissionFeeCents: 1000, shippingFeeCents: 600 },
+          ),
+        ],
+        10,
+      );
+
+      const byId = Object.fromEntries(result.topProfitable.map((item) => [item.itemId, item.netProfitCents]));
+      expect(byId[1]).toBe(-1200);
+      expect(byId[2]).toBe(-400);
+    });
+
+    it('ignora valores negativos de frete ao calcular o rateio', () => {
+      const result = calculator.calculateProductRankings(
+        [
+          makeOrder('A', [{ itemId: 1, name: 'Mouse', quantity: 1, revenueCents: 1000, netProfitCents: 500 }], {
+            shippingFeeCents: -800,
+          }),
+        ],
+        10,
+      );
+
+      expect(result.topProfitable[0].netProfitCents).toBe(500);
+    });
+
+    it('trata item sem custo (lucro null) como zero e limita o tamanho do ranking', () => {
+      const items = Array.from({ length: 4 }, (_, index) => ({
+        itemId: index + 1,
+        name: `Produto ${index + 1}`,
+        quantity: index + 1,
+        revenueCents: 1000,
+        netProfitCents: null,
+      }));
+
+      const result = calculator.calculateProductRankings([makeOrder('A', items)], 2);
+
+      expect(result.topSelling.map((item) => item.itemId)).toEqual([4, 3]);
+      expect(result.topProfitable).toHaveLength(2);
+      expect(result.topProfitable.every((item) => item.netProfitCents === 0)).toBe(true);
+    });
+  });
+
   describe('calculateSummary', () => {
     it('soma custos quando todos os pedidos possuem dados de custo completos', () => {
       const products: Product[] = [baseProduct('885178163', 1500, 200), baseProduct('885178164', 1000, 150)];

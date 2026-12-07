@@ -24,6 +24,12 @@ export const constants = {
   DAY_IN_SECONDS: 60 * 60 * 24,
 
   MAX_NUMBER_PRODUCTS_TO_UPDATE: 100,
+
+  ORDER_LIST_MAX_PAGE_SIZE: 100,
+  // Limite de páginas percorridas para totalizar um período (100 × 50 = 5.000 pedidos).
+  MAX_ORDER_LIST_PAGES_FOR_TOTALS: 50,
+  SHOPEE_MAX_ORDER_SN_LIST: 50,
+  PRODUCT_RANKING_SIZE: 10,
 };
 
 export type Constants = typeof constants;

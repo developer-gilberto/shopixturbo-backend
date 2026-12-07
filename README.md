@@ -513,11 +513,13 @@ pnpm run build && pnpm run products:full-sync:prod
 | Método | Endpoint                                              | Descrição                                  | Auth      |
 | ------ | ----------------------------------------------------- | ------------------------------------------ | --------- |
 | GET    | `/report/orders/:shop_id`                             | Relatório completo de custos e lucros dos pedidos (usa `get_escrow_detail_batch` da Shopee + preço de custo/impostos do catálogo interno) | Sim (JWT) |
+| GET    | `/report/orders/totals/:shop_id`                      | Totais (`summary`) e rankings (`product_rankings`) do período inteiro, percorrendo todas as páginas da listagem. Mesmos filtros de `/report/orders` sem paginação | Sim (JWT) |
 | GET    | `/report/orders/payment/escrow_detail_batch/:shop_id` | Detalhes de pagamento/escrow em lote da Shopee para os pedidos informados | Sim (JWT) |
 
 **Parâmetros de consulta:**
 
 - `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days` de `1` a `30`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`.
+- `GET /report/orders/totals/:shop_id`: aceita `order_status`, `time_range_field` e `interval_days`. Percorre todas as páginas (até 5.000 pedidos; acima disso retorna 400) e busca o escrow em lotes de 50 pedidos. Os totais não dependem da página exibida.
 - `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
 
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:
@@ -725,6 +727,7 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 - Os detalhes do pedido são cacheados **por pedido** (`orderSn`) com TTL de 10 min: apenas os pedidos ausentes no cache são enviados em uma única chamada `get_order_detail`.
 - O escrow é cacheado **por pedido** (`orderSn`) e não por lote: ao gerar o relatório, apenas os pedidos ausentes no cache são enviados em uma única chamada `get_escrow_detail_batch`. Pedidos sem escrow disponível não são cacheados negativamente, então voltam a ser consultados nas próximas requisições.
 - O cache em lote usa um lock único por conjunto de chaves para evitar stampede, mantendo o ganho de quota do batch da Shopee.
+- Os totais do período (`GET /report/orders/totals/:shop_id`) usam o mesmo TTL de 45 segundos e o mesmo prefixo de invalidação do relatório.
 - O relatório composto (`GET /report/orders/:shop_id`) é cacheado por 45 segundos, com a chave incluindo todos os parâmetros que alteram a resposta (filtros, `offset`, `page_size`, cursor). Ele é a única camada que mistura dados da Shopee com dados do banco, então é curto por design.
 - Ao atualizar custo/impostos de produtos (`PATCH /products/cost-taxes/:shop_id`) ou gravar produtos sincronizados da Shopee (`upsertBulkProducts`, usado pelo `products-sync`, que altera preço e estoque), todas as entradas `orders:report:v1:{shopId}:*` da loja são invalidadas via SCAN. A invalidação só ocorre quando há linhas gravadas, para que o próximo relatório reflita a mudança imediatamente.
 - Fase 5 é opcional: pode ser desligada removendo o `getOrSet` de `getOrdersReport` sem afetar as demais camadas.

@@ -7,6 +7,8 @@ import type {
   OrderEscrowDetail,
   OrderItemBreakdown,
   ProductCostResult,
+  ProductRankingsResult,
+  ProductRankResult,
   SummaryResult,
 } from './orders-report.type';
 
@@ -277,6 +279,52 @@ export class OrdersReportCalculator {
       hasPartialCostData: !hasAllCostData && hasAnyCostData,
       hasAnyCostData,
       itemsBreakdown,
+    };
+  }
+
+  /**
+   * Agrega os itens por produto e devolve os mais vendidos (quantidade) e os
+   * mais lucrativos (lucro líquido). Tarifa Shopee e frete pago pelo vendedor
+   * são rateados pela receita de cada item, para que a margem por produto
+   * reflita o lucro real.
+   */
+  calculateProductRankings(orderResults: OrderCostResult[], size: number): ProductRankingsResult {
+    const byItem = new Map<number, ProductRankResult & { profitFloatCents: number }>();
+
+    for (const order of orderResults) {
+      const items = order.itemsBreakdown;
+      const orderRevenueCents = items.reduce((total, item) => total + item.revenueCents, 0);
+      const sharedCostsCents = Math.max(order.commissionFeeCents, 0) + Math.max(order.shippingFeeCents, 0);
+
+      for (const item of items) {
+        const current = byItem.get(item.itemId) ?? {
+          itemId: item.itemId,
+          name: item.itemName,
+          sku: item.sku,
+          quantity: 0,
+          revenueCents: 0,
+          netProfitCents: 0,
+          profitFloatCents: 0,
+        };
+
+        const revenueShare = orderRevenueCents > 0 ? item.revenueCents / orderRevenueCents : 1 / items.length;
+
+        current.quantity += item.quantity;
+        current.revenueCents += item.revenueCents;
+        current.profitFloatCents += (item.netProfitCents ?? 0) - sharedCostsCents * revenueShare;
+
+        byItem.set(item.itemId, current);
+      }
+    }
+
+    const products = [...byItem.values()].map(({ profitFloatCents, ...product }) => ({
+      ...product,
+      netProfitCents: Math.round(profitFloatCents),
+    }));
+
+    return {
+      topSelling: [...products].sort((a, b) => b.quantity - a.quantity).slice(0, size),
+      topProfitable: [...products].sort((a, b) => b.netProfitCents - a.netProfitCents).slice(0, size),
     };
   }
 

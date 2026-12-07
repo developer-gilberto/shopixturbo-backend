@@ -1,8 +1,9 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CacheService } from 'src/common/services/cache/cache.service';
 import { cache } from 'src/configs/cache.config';
+import { constants } from 'src/configs/constants.config';
 import { MarketplaceType, Product } from 'src/generated/prisma/client';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
@@ -228,6 +229,89 @@ describe('OrdersReportService', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('getOrdersTotals', () => {
+    const mockFetchEchoEscrow = () =>
+      jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+        const orderSns = JSON.parse((init as RequestInit).body as string).order_sn_list as string[];
+
+        return {
+          ok: true,
+          json: async () => ({
+            response: orderSns.map((order_sn) => ({ escrow_detail: { ...escrowDetail, order_sn } })),
+          }),
+        } as Response;
+      });
+
+    it('soma todas as páginas da listagem e calcula totais e rankings do período', async () => {
+      ordersService.getOrderList
+        .mockResolvedValueOnce({ order_list: [{ order_sn: 'A' }], more: true, next_cursor: 'c1' } as never)
+        .mockResolvedValueOnce({ order_list: [{ order_sn: 'B' }], more: false, next_cursor: null } as never);
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      mockFetchEchoEscrow();
+
+      const result = await service.getOrdersTotals(getOrderListData);
+
+      expect(ordersService.getOrderList).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ cursor: 'c1', offset: 0, page_size: constants.ORDER_LIST_MAX_PAGE_SIZE }),
+      );
+      expect(result.summary.total_orders).toBe(2);
+      expect(result.summary.total_revenue).toBeCloseTo(117.78, 2);
+      expect(result.summary.total_net_profit).toBeCloseTo(60.78, 2);
+
+      expect(result.product_rankings.topSelling.map((item) => item.item_id)).toEqual([885178163, 885178164]);
+      expect(result.product_rankings.topSelling[0].quantity).toBe(2);
+      expect(result.product_rankings.topProfitable[0]).toEqual(
+        expect.objectContaining({ item_id: 885178163, name: 'Mouse', sku: 'mouse-sku' }),
+      );
+      expect(result.product_rankings.topProfitable[0].net_profit).toBeCloseTo(35.8, 2);
+    });
+
+    it('envia ao escrow no máximo 50 pedidos por chamada, em lotes', async () => {
+      ordersService.getOrderList.mockResolvedValueOnce({
+        order_list: Array.from({ length: 60 }, (_, index) => ({ order_sn: `SN-${index}` })),
+        more: false,
+        next_cursor: null,
+      } as never);
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      const fetchSpy = mockFetchEchoEscrow();
+
+      await service.getOrdersTotals(getOrderListData);
+
+      const batchSizes = fetchSpy.mock.calls.map(
+        ([, init]) => JSON.parse((init as RequestInit).body as string).order_sn_list.length,
+      );
+      expect(batchSizes).toEqual([50, 10]);
+    });
+
+    it('lança BadRequestException quando o período excede o limite de páginas', async () => {
+      ordersService.getOrderList.mockResolvedValue({
+        order_list: [{ order_sn: 'A' }],
+        more: true,
+        next_cursor: 'next',
+      } as never);
+
+      await expect(service.getOrdersTotals(getOrderListData)).rejects.toThrow(BadRequestException);
+      expect(ordersService.getOrderList).toHaveBeenCalledTimes(constants.MAX_ORDER_LIST_PAGES_FOR_TOTALS);
+    });
+
+    it('reutiliza o cache dos totais em chamadas repetidas', async () => {
+      ordersService.getOrderList.mockResolvedValue({
+        order_list: [{ order_sn: escrowDetail.order_sn }],
+        more: false,
+        next_cursor: null,
+      } as never);
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      mockFetchEchoEscrow();
+
+      const first = await service.getOrdersTotals(getOrderListData);
+      const second = await service.getOrdersTotals(getOrderListData);
+
+      expect(second).toEqual(first);
+      expect(ordersService.getOrderList).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('getOrdersReport', () => {

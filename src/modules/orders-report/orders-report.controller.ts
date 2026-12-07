@@ -3,9 +3,16 @@ import { ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import type { TokenPayload } from 'src/common/types/token-payload.type';
+import { constants } from 'src/configs/constants.config';
 import { OrdersListDTO } from '../orders/orders.dto';
 import { GetShopDTO } from '../shops/shops.dto';
-import { EscrowDetailResponseDTO, OrderEscrowDetailsDTO, OrdersReportResponseDTO } from './orders-report.dto';
+import {
+  EscrowDetailResponseDTO,
+  OrderEscrowDetailsDTO,
+  OrdersReportResponseDTO,
+  OrdersTotalsQueryDTO,
+  OrdersTotalsResponseDTO,
+} from './orders-report.dto';
 import { OrdersReportService } from './orders-report.service';
 
 @Controller('report')
@@ -30,6 +37,28 @@ export class OrdersReportController {
       order_status: query.order_status,
       time_range_field: query.time_range_field,
       cursor: query.cursor,
+    });
+  }
+
+  @Get('orders/totals/:shop_id')
+  @ApiResponse({
+    status: HttpStatus.OK,
+    type: OrdersTotalsResponseDTO,
+    description: 'Totais e rankings de produtos do período inteiro (todas as páginas de pedidos)',
+  })
+  async getOrdersTotals(
+    @CurrentUser() user: TokenPayload,
+    @Param() param: GetShopDTO,
+    @Query() query: OrdersTotalsQueryDTO,
+  ) {
+    return await this.ordersReportService.getOrdersTotals({
+      userId: user.id,
+      shopId: param.shop_id,
+      offset: 0,
+      page_size: constants.ORDER_LIST_MAX_PAGE_SIZE,
+      interval_days: query.interval_days,
+      order_status: query.order_status,
+      time_range_field: query.time_range_field,
     });
   }
 

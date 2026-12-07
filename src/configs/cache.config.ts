@@ -138,6 +138,25 @@ export const cache = {
     ].join(':');
   },
 
+  /** Totais do período inteiro (sem paginação). Usa o mesmo prefixo de invalidação do relatório. */
+  ordersTotalsKey: (params: {
+    userId: string;
+    shopId: string;
+    intervalDays: number;
+    orderStatus: string;
+    timeRangeField: string;
+  }) =>
+    [
+      'orders:report',
+      'v1',
+      params.shopId,
+      params.userId,
+      'totals',
+      params.intervalDays,
+      params.orderStatus,
+      params.timeRangeField,
+    ].join(':'),
+
   rateLimitKey: (resource: string, shopId: string) => `rate_limit:${resource}:${shopId}`,
   shopeeRateLimit: 5,
   shopeeRateLimitWindowMs: 2000,

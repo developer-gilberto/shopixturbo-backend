@@ -57,6 +57,20 @@ export interface SummaryResult {
   unmatchedItemSkus: string[];
 }
 
+export interface ProductRankResult {
+  itemId: number;
+  name: string;
+  sku: string;
+  quantity: number;
+  revenueCents: number;
+  netProfitCents: number;
+}
+
+export interface ProductRankingsResult {
+  topSelling: ProductRankResult[];
+  topProfitable: ProductRankResult[];
+}
+
 export interface GetOrderEscrowDetails {
   userId: string;
   shopId: string;

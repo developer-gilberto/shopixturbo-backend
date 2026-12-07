@@ -1,15 +1,28 @@
-import { HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CacheService } from 'src/common/services/cache/cache.service';
 import { cache } from 'src/configs/cache.config';
+import { constants } from 'src/configs/constants.config';
 import { Env } from 'src/configs/env.schema';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
 import { OrdersService } from '../orders/orders.service';
 import { GetOrderList } from '../orders/orders.type';
 import { ProductsService } from '../products/products.service';
-import { OrderReportItemDTO, OrdersReportResponseDTO } from './orders-report.dto';
-import { EscrowDetailBatchResponse, GetOrderEscrowDetails, OrderEscrowDetail } from './orders-report.type';
+import {
+  OrderReportItemDTO,
+  OrdersReportResponseDTO,
+  OrdersReportSummaryDTO,
+  OrdersTotalsResponseDTO,
+  ProductRankItemDTO,
+} from './orders-report.dto';
+import {
+  EscrowDetailBatchResponse,
+  GetOrderEscrowDetails,
+  OrderEscrowDetail,
+  ProductRankResult,
+  SummaryResult,
+} from './orders-report.type';
 import { OrdersReportCalculator } from './orders-report-calculator.service';
 
 @Injectable()
@@ -119,26 +132,112 @@ export class OrdersReportService {
 
     return {
       orders: reportOrders,
-      summary: {
-        total_orders: summary.totalOrders,
-        total_revenue: this.calculator.fromCents(summary.totalRevenueCents),
-        total_shipping: this.calculator.fromCents(summary.totalShippingCents),
-        total_shopee_commission: this.calculator.fromCents(summary.totalCommissionCents),
-        total_items_cost:
-          summary.totalItemsCostCents !== null ? this.calculator.fromCents(summary.totalItemsCostCents) : null,
-        total_cost: summary.totalCostCents !== null ? this.calculator.fromCents(summary.totalCostCents) : null,
-        total_government_taxes: this.calculator.fromCents(summary.totalGovernmentTaxesCents),
-        total_net_profit:
-          summary.totalNetProfitCents !== null ? this.calculator.fromCents(summary.totalNetProfitCents) : null,
-        overall_margin_percent: summary.overallMarginPercent,
-        orders_with_missing_cost_data: summary.ordersWithMissingCostData,
-        products_with_missing_cost_data: summary.productsWithMissingCostData,
-        unmatched_item_skus: summary.unmatchedItemSkus,
-      },
+      summary: this.mapSummary(summary),
       pagination: {
         more: ordersList.more,
         next_cursor: ordersList.next_cursor,
       },
+    };
+  }
+
+  /**
+   * Totais do período inteiro (todas as páginas da listagem), usados nos
+   * cards, gráficos e rankings. Não retorna a lista de pedidos: ela continua
+   * paginada em getOrdersReport.
+   */
+  async getOrdersTotals(data: GetOrderList): Promise<OrdersTotalsResponseDTO> {
+    const cacheKey = cache.ordersTotalsKey({
+      userId: data.userId,
+      shopId: data.shopId,
+      intervalDays: data.interval_days,
+      orderStatus: data.order_status,
+      timeRangeField: data.time_range_field,
+    });
+
+    return this.cacheService.getOrSet(cacheKey, cache.ordersReportTTL, () => this.buildOrdersTotals(data));
+  }
+
+  private async buildOrdersTotals(data: GetOrderList): Promise<OrdersTotalsResponseDTO> {
+    const orderSns = await this.fetchAllOrderSns(data);
+
+    const escrowDetails = await this.getEscrowDetailsBatch({
+      userId: data.userId,
+      shopId: data.shopId,
+      order_ids: orderSns,
+    });
+
+    const uniqueProductIds = [
+      ...new Set<string>(
+        escrowDetails.flatMap((detail) => detail.order_income.items.map((item) => String(item.item_id))),
+      ),
+    ];
+
+    const products = uniqueProductIds.length
+      ? await this.productsService.getEspecificProductsByIds(data.userId, data.shopId, uniqueProductIds)
+      : [];
+
+    const orderResults = this.calculator.calculateOrdersFromEscrow(escrowDetails, products);
+    const rankings = this.calculator.calculateProductRankings(orderResults, constants.PRODUCT_RANKING_SIZE);
+
+    return {
+      summary: this.mapSummary(this.calculator.calculateSummary(orderResults)),
+      product_rankings: {
+        topSelling: rankings.topSelling.map((item) => this.mapRankItem(item)),
+        topProfitable: rankings.topProfitable.map((item) => this.mapRankItem(item)),
+      },
+    };
+  }
+
+  private async fetchAllOrderSns(data: GetOrderList): Promise<string[]> {
+    const orderSns: string[] = [];
+    let cursor: string | undefined;
+
+    for (let page = 0; page < constants.MAX_ORDER_LIST_PAGES_FOR_TOTALS; page++) {
+      const list = await this.ordersService.getOrderList({
+        ...data,
+        offset: 0,
+        page_size: constants.ORDER_LIST_MAX_PAGE_SIZE,
+        cursor,
+      });
+
+      orderSns.push(...(list.order_list ?? []).map((order) => order.order_sn));
+
+      if (!list.more || !list.next_cursor) return orderSns;
+      cursor = list.next_cursor;
+    }
+
+    throw new BadRequestException(
+      `Período com mais de ${constants.MAX_ORDER_LIST_PAGES_FOR_TOTALS * constants.ORDER_LIST_MAX_PAGE_SIZE} pedidos. Reduza o intervalo ou filtre por status.`,
+    );
+  }
+
+  private mapSummary(summary: SummaryResult): OrdersReportSummaryDTO {
+    return {
+      total_orders: summary.totalOrders,
+      total_revenue: this.calculator.fromCents(summary.totalRevenueCents),
+      total_shipping: this.calculator.fromCents(summary.totalShippingCents),
+      total_shopee_commission: this.calculator.fromCents(summary.totalCommissionCents),
+      total_items_cost:
+        summary.totalItemsCostCents !== null ? this.calculator.fromCents(summary.totalItemsCostCents) : null,
+      total_cost: summary.totalCostCents !== null ? this.calculator.fromCents(summary.totalCostCents) : null,
+      total_government_taxes: this.calculator.fromCents(summary.totalGovernmentTaxesCents),
+      total_net_profit:
+        summary.totalNetProfitCents !== null ? this.calculator.fromCents(summary.totalNetProfitCents) : null,
+      overall_margin_percent: summary.overallMarginPercent,
+      orders_with_missing_cost_data: summary.ordersWithMissingCostData,
+      products_with_missing_cost_data: summary.productsWithMissingCostData,
+      unmatched_item_skus: summary.unmatchedItemSkus,
+    };
+  }
+
+  private mapRankItem(item: ProductRankResult): ProductRankItemDTO {
+    return {
+      item_id: item.itemId,
+      name: item.name,
+      sku: item.sku,
+      quantity: item.quantity,
+      revenue: this.calculator.fromCents(item.revenueCents),
+      net_profit: this.calculator.fromCents(item.netProfitCents),
     };
   }
 
@@ -156,15 +255,23 @@ export class OrdersReportService {
       [...keyByOrderId.values()],
       cache.shopeeEscrowDetailTTL,
       async (missingKeys) => {
-        const details = await this.fetchEscrowDetailsBatch({
-          userId: data.userId,
-          shopId: data.shopId,
-          order_ids: missingKeys.map((key) => orderIdByKey.get(key)!),
-        });
+        const loaded = new Map<string, OrderEscrowDetail>();
 
-        return new Map(
-          details.map((detail) => [cache.shopeeEscrowDetailKey(data.userId, data.shopId, detail.order_sn), detail]),
-        );
+        for (let index = 0; index < missingKeys.length; index += constants.SHOPEE_MAX_ORDER_SN_LIST) {
+          const chunk = missingKeys.slice(index, index + constants.SHOPEE_MAX_ORDER_SN_LIST);
+
+          const details = await this.fetchEscrowDetailsBatch({
+            userId: data.userId,
+            shopId: data.shopId,
+            order_ids: chunk.map((key) => orderIdByKey.get(key)!),
+          });
+
+          for (const detail of details) {
+            loaded.set(cache.shopeeEscrowDetailKey(data.userId, data.shopId, detail.order_sn), detail);
+          }
+        }
+
+        return loaded;
       },
     );
 
