@@ -1,5 +1,6 @@
 import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheService } from 'src/common/services/cache/cache.service';
 import { cache } from 'src/configs/cache.config';
 import { Env } from 'src/configs/env.schema';
 import { RedisService } from 'src/database/redis.service';
@@ -22,12 +23,19 @@ export class ShopsService {
     private readonly shopeeAuthService: ShopeeAuthService,
     private readonly shopRepository: ShopsRepository,
     private readonly redisService: RedisService,
+    private readonly cacheService: CacheService,
   ) {
     this.getShopInfoPath = this.configService.getOrThrow<string>('GET_SHOP_INFO_PATH');
     this.getShopProfilePath = this.configService.getOrThrow<string>('GET_SHOP_PROFILE_PATH');
   }
 
   async getShopInfo(userId: string, shopId: string): Promise<ShopInfo> {
+    return this.cacheService.getOrSet(cache.shopeeShopInfoKey(userId, shopId), cache.shopeeShopInfoTTL, () =>
+      this.fetchShopInfo(userId, shopId),
+    );
+  }
+
+  private async fetchShopInfo(userId: string, shopId: string): Promise<ShopInfo> {
     const cachedTokenAndShopId = await this.shopeeTokenService.getValidAccessToken(userId, shopId);
 
     const url = this.shopeeAuthService.generateSignedUrl({
@@ -57,6 +65,12 @@ export class ShopsService {
   }
 
   async getShopProfile(userId: string, shopId: string): Promise<ShopProfile> {
+    return this.cacheService.getOrSet(cache.shopeeShopProfileKey(userId, shopId), cache.shopeeShopProfileTTL, () =>
+      this.fetchShopProfile(userId, shopId),
+    );
+  }
+
+  private async fetchShopProfile(userId: string, shopId: string): Promise<ShopProfile> {
     const cachedTokenAndShopId = await this.shopeeTokenService.getValidAccessToken(userId, shopId);
 
     const url = this.shopeeAuthService.generateSignedUrl({

@@ -709,12 +709,15 @@ O projeto utiliza BullMQ com Redis para processamento assíncrono de tarefas.
 | `user:me:{userId}`                         | Dados do usuário autenticado     | 5 min    |
 | `shopee:access_token:{userId}:{shopId}`    | Access token Shopee descriptografado | 3 horas |
 | `shopee:full_shop:{userId}:{shopId}`       | Dados completos da loja          | 1 hora   |
+| `shopee:shop_info:v1:{userId}:{shopId}`    | Informações gerais da loja (`get_shop_info`) | 1 hora |
+| `shopee:shop_profile:v1:{userId}:{shopId}` | Perfil da loja (`get_shop_profile`) | 1 hora |
 | `shopee:orders:list:v1:{...}`              | Página da listagem de pedidos da Shopee (por janela/cursor) | 4 min (`interval_days=1`) / 5 min (demais) |
 | `shopee:order_detail:v1:{userId}:{shopId}:{orderSn}` | Detalhes individuais do pedido | 10 minutos |
 | `shopee:escrow_detail:v1:{userId}:{shopId}:{orderSn}` | Escrow (financeiro) individual do pedido | 24 horas |
 | `rate_limit:{resource}:{shopId}:{janela}`  | Contador de requisições          | 2 s      |
 
 - O cache de usuário é invalidado quando os dados do usuário são atualizados.
+- Informações (`get_shop_info`) e perfil (`get_shop_profile`) da loja são cacheados por usuário/loja por 1 hora, pois mudam com pouca frequência.
 - O token Shopee é renovado automaticamente quando expira no banco e então armazenado no cache.
 - A listagem de pedidos usa cache-aside com lock no Redis para evitar stampede. A chave é ancorada em um bucket de tempo igual ao TTL (`240s` para "hoje" e `300s` para 7/15/30 dias), mantendo `time_from`/`time_to` estáveis durante a reutilização.
 - O cache de pedidos guarda apenas o payload da Shopee; custos, impostos e lucro continuam sendo calculados com os dados atuais do banco.

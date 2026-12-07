@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { CacheService } from 'src/common/services/cache/cache.service';
+import { cache } from 'src/configs/cache.config';
 import { RedisService } from 'src/database/redis.service';
 import { MarketplaceType, ShopStatus } from 'src/generated/prisma/enums';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
@@ -14,6 +16,10 @@ describe('ShopsService', () => {
   let redisService: jest.Mocked<RedisService>;
   let shopeeTokenService: jest.Mocked<ShopeeTokenService>;
   let shopeeAuthService: jest.Mocked<ShopeeAuthService>;
+  let cacheService: { getOrSet: jest.Mock };
+
+  // Cache em memória para validar hit/miss sem Redis real.
+  const cacheStore = new Map<string, unknown>();
 
   const tokenAndShopId = { access_token: 'token', external_shop_id: '1001' };
 
@@ -42,6 +48,8 @@ describe('ShopsService', () => {
     jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status, statusText } as Response);
 
   beforeEach(async () => {
+    cacheStore.clear();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ShopsService,
@@ -74,6 +82,18 @@ describe('ShopsService', () => {
             set: jest.fn(),
           },
         },
+        {
+          provide: CacheService,
+          useValue: {
+            getOrSet: jest.fn(async (key: string, _ttl: number, loader: () => Promise<unknown>) => {
+              if (cacheStore.has(key)) return cacheStore.get(key);
+
+              const value = await loader();
+              cacheStore.set(key, value);
+              return value;
+            }),
+          },
+        },
       ],
     }).compile();
 
@@ -82,6 +102,7 @@ describe('ShopsService', () => {
     redisService = module.get(RedisService);
     shopeeTokenService = module.get(ShopeeTokenService);
     shopeeAuthService = module.get(ShopeeAuthService);
+    cacheService = module.get(CacheService);
     shopeeTokenService.getValidAccessToken.mockResolvedValue(tokenAndShopId);
   });
 
@@ -116,6 +137,27 @@ describe('ShopsService', () => {
 
       await expect(service.getShopInfo('user-1', 'shop-1')).rejects.toThrow(expect.objectContaining({ status: 500 }));
     });
+
+    it('reutiliza o cache em chamadas idênticas usando TTL de 1 hora', async () => {
+      const fetchSpy = mockFetchOk({
+        shop_name: 'Minha Loja',
+        region: 'BR',
+        status: 'NORMAL',
+        auth_time: 1700000000,
+        expire_time: 1700003600,
+      });
+
+      const first = await service.getShopInfo('user-1', 'shop-1');
+      const second = await service.getShopInfo('user-1', 'shop-1');
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+      expect(cacheService.getOrSet).toHaveBeenCalledWith(
+        cache.shopeeShopInfoKey('user-1', 'shop-1'),
+        3600,
+        expect.any(Function),
+      );
+    });
   });
 
   describe('getShopProfile', () => {
@@ -144,6 +186,28 @@ describe('ShopsService', () => {
 
       await expect(service.getShopProfile('user-1', 'shop-1')).rejects.toThrow(
         expect.objectContaining({ status: 400 }),
+      );
+    });
+
+    it('reutiliza o cache em chamadas idênticas usando TTL de 1 hora', async () => {
+      const fetchSpy = mockFetchOk({
+        response: {
+          shop_name: 'Minha Loja',
+          description: 'desc',
+          shop_logo: 'logo',
+          invoice_issuer: 'issuer',
+        },
+      });
+
+      const first = await service.getShopProfile('user-1', 'shop-1');
+      const second = await service.getShopProfile('user-1', 'shop-1');
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+      expect(cacheService.getOrSet).toHaveBeenCalledWith(
+        cache.shopeeShopProfileKey('user-1', 'shop-1'),
+        3600,
+        expect.any(Function),
       );
     });
   });

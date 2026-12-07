@@ -19,6 +19,12 @@ export const cache = {
   shopeeShopFullTTL: constants.ONE_HOUR_IN_SECONDS,
   shopeeShopFullKey: (userId: string, shopId: string) => `shopee:full_shop:${userId}:${shopId}`,
 
+  shopeeShopInfoTTL: constants.ONE_HOUR_IN_SECONDS,
+  shopeeShopInfoKey: (userId: string, shopId: string) => `shopee:shop_info:v1:${userId}:${shopId}`,
+
+  shopeeShopProfileTTL: constants.ONE_HOUR_IN_SECONDS,
+  shopeeShopProfileKey: (userId: string, shopId: string) => `shopee:shop_profile:v1:${userId}:${shopId}`,
+
   /**
    * TTL do cache da listagem de pedidos da Shopee.
    *
