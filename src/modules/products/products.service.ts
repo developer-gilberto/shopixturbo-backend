@@ -149,6 +149,12 @@ export class ProductsService {
     const inserted = affected.filter((product) => product.wasInserted);
     const updated = affected.filter((product) => !product.wasInserted);
 
+    // Preço e estoque sincronizados alteram o relatório composto; invalida para
+    // não depender apenas do TTL curto.
+    if (affected.length > 0) {
+      await this.cacheService.invalidateByPrefix(cache.ordersReportPrefix(shopId));
+    }
+
     this.logger.debug(`Produtos inseridos: ${inserted.length}, Produtos atualizados: ${updated.length}.`);
 
     return {

@@ -250,6 +250,22 @@ describe('ProductsService', () => {
       expect(productsRepo.upsertChunkProducts).toHaveBeenCalled();
       expect(result).toEqual({ products_inserted: 2, products_updated: 1 });
     });
+
+    it('invalida o cache de relatórios da loja quando há produtos gravados', async () => {
+      productsRepo.upsertChunkProducts.mockResolvedValue([{ wasInserted: false }] as never);
+
+      await service.upsertBulkProducts({ shopId: 's1', products: [{ id: 1 }] as never });
+
+      expect(cacheService.invalidateByPrefix).toHaveBeenCalledWith(cache.ordersReportPrefix('s1'));
+    });
+
+    it('não invalida o cache quando nenhum produto é gravado', async () => {
+      productsRepo.upsertChunkProducts.mockResolvedValue([] as never);
+
+      await service.upsertBulkProducts({ shopId: 's1', products: [{ id: 1 }] as never });
+
+      expect(cacheService.invalidateByPrefix).not.toHaveBeenCalled();
+    });
   });
 
   describe('getProductsFull', () => {
