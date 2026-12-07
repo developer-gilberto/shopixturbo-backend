@@ -1,10 +1,60 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Env } from 'src/configs/env.schema';
-import { getTimeRange } from 'src/utils/getTimeRanger';
+import { getTimeRanges, type TimeRange } from 'src/utils/getTimeRanger';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
 import { GetOrderDetails, GetOrderList } from './orders.type';
+
+export interface ShopeeOrderListItem {
+  order_sn: string;
+  order_status: string;
+  [key: string]: unknown;
+}
+
+interface ShopeeOrderListPage {
+  order_list?: ShopeeOrderListItem[];
+  more?: boolean;
+  next_cursor?: string;
+}
+
+export interface ShopeeOrderListResult {
+  order_list: ShopeeOrderListItem[];
+  more: boolean;
+  next_cursor: string | null;
+}
+
+type WindowCursor = string | null;
+
+const COMPOSITE_CURSOR_VERSION = 1;
+
+function encodeWindowCursors(cursors: WindowCursor[]): string {
+  return Buffer.from(JSON.stringify({ v: COMPOSITE_CURSOR_VERSION, cursors })).toString('base64url');
+}
+
+function decodeWindowCursors(cursor: string | undefined, windowCount: number): WindowCursor[] | null {
+  if (!cursor) return null;
+
+  try {
+    const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+      v?: unknown;
+      cursors?: unknown;
+    };
+
+    if (
+      decoded.v === COMPOSITE_CURSOR_VERSION &&
+      Array.isArray(decoded.cursors) &&
+      decoded.cursors.length === windowCount &&
+      decoded.cursors.every((entry) => entry === null || typeof entry === 'string')
+    ) {
+      return decoded.cursors as WindowCursor[];
+    }
+  } catch {
+    // Cursor antigo (não composto) ou inválido: reinicia pela janela mais recente.
+  }
+
+  return null;
+}
 
 @Injectable()
 export class OrdersService {
@@ -22,7 +72,7 @@ export class OrdersService {
     this.getOrderDetailsPath = this.configService.getOrThrow<string>('GET_ORDER_DETAIL_PATH');
   }
 
-  async getOrderList(data: GetOrderList) {
+  async getOrderList(data: GetOrderList): Promise<ShopeeOrderListResult> {
     const cachedTokenAndShopId = await this.shopeeTokenService.getValidAccessToken(data.userId, data.shopId);
 
     const signedUrl = this.shopeeAuthService.generateSignedUrl({
@@ -31,9 +81,82 @@ export class OrdersService {
       shopId: Number(cachedTokenAndShopId.external_shop_id),
     });
 
-    const { timestampFrom, timestampTo } = getTimeRange(data.interval_days);
+    const windows = getTimeRanges(data.interval_days);
 
-    const url = `${signedUrl}&page_size=${data.page_size}&time_range_field=${data.time_range_field}&time_from=${timestampFrom}&time_to=${timestampTo}&order_status=${data.order_status}&cursor=${data.cursor ? encodeURIComponent(data.cursor) : ''}`;
+    // Intervalos de até 15 dias continuam usando uma única requisição à Shopee.
+    if (windows.length === 1) {
+      return this.fetchOrderListPage({
+        signedUrl,
+        data,
+        window: windows[0],
+        cursor: data.cursor,
+        pageSize: data.page_size,
+      });
+    }
+
+    const storedCursors = decodeWindowCursors(data.cursor, windows.length);
+    const isFirstPage = storedCursors === null;
+    const cursors: WindowCursor[] = storedCursors ?? windows.map(() => null);
+
+    const activeWindows = windows
+      .map((window, index) => ({ window, index }))
+      .filter(({ index }) => isFirstPage || cursors[index] !== null);
+
+    if (activeWindows.length === 0) {
+      return { order_list: [], more: false, next_cursor: null };
+    }
+
+    // Divide o page_size entre as janelas ativas para respeitar o total pedido.
+    const pageSizePerWindow = Math.max(1, Math.floor(data.page_size / activeWindows.length));
+
+    const pages = await Promise.all(
+      activeWindows.map(async ({ window, index }) => {
+        const page = await this.fetchOrderListPage({
+          signedUrl,
+          data,
+          window,
+          cursor: isFirstPage ? undefined : (cursors[index] ?? undefined),
+          pageSize: pageSizePerWindow,
+        });
+
+        return { index, page };
+      }),
+    );
+
+    const orderList: ShopeeOrderListItem[] = [];
+    const seenOrderSns = new Set<string>();
+
+    for (const { index, page } of pages) {
+      for (const order of page.order_list ?? []) {
+        if (seenOrderSns.has(order.order_sn)) continue;
+
+        seenOrderSns.add(order.order_sn);
+        orderList.push(order);
+      }
+
+      // Só é possível continuar uma janela quando a Shopee devolve um cursor.
+      cursors[index] = page.more && page.next_cursor ? page.next_cursor : null;
+    }
+
+    const more = cursors.some((cursor) => cursor !== null);
+
+    return {
+      order_list: orderList,
+      more,
+      next_cursor: more ? encodeWindowCursors(cursors) : null,
+    };
+  }
+
+  private async fetchOrderListPage(data: {
+    signedUrl: string;
+    data: GetOrderList;
+    window: TimeRange;
+    cursor?: string;
+    pageSize: number;
+  }): Promise<ShopeeOrderListResult> {
+    const { signedUrl, data: orderListData, window, cursor, pageSize } = data;
+
+    const url = `${signedUrl}&page_size=${pageSize}&time_range_field=${orderListData.time_range_field}&time_from=${window.timestampFrom}&time_to=${window.timestampTo}&order_status=${orderListData.order_status}&cursor=${cursor ? encodeURIComponent(cursor) : ''}`;
 
     const encodeUrl = encodeURI(url);
 
@@ -46,9 +169,14 @@ export class OrdersService {
       });
     }
 
-    const ordersList = await response.json();
+    const ordersList = (await response.json()) as { response?: ShopeeOrderListPage };
+    const page = ordersList.response ?? {};
 
-    return ordersList.response;
+    return {
+      order_list: page.order_list ?? [],
+      more: Boolean(page.more),
+      next_cursor: page.next_cursor ?? null,
+    };
   }
 
   async getOrderDetails(data: GetOrderDetails) {

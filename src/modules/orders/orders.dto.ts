@@ -12,6 +12,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { constants } from 'src/configs/constants.config';
 import { OrderStatus, TimeRangeField } from './orders.enum';
 
 export class OrdersListDTO {
@@ -49,10 +50,14 @@ export class OrdersListDTO {
   @IsEnum(TimeRangeField)
   time_range_field: TimeRangeField;
 
-  @ApiProperty({ example: 7, description: 'Intervalo em dias para filtrar por tempo (1-15)' })
+  @ApiProperty({
+    example: 7,
+    description:
+      'Intervalo em dias para filtrar por tempo (1-30). Acima de 15 dias a consulta é dividida em janelas de até 15 dias para respeitar o limite da API da Shopee.',
+  })
   @IsInt()
   @Min(1)
-  @Max(15)
+  @Max(constants.MAX_ORDER_INTERVAL_DAYS)
   @Transform(({ value }) => Number(value))
   interval_days: number;
 }

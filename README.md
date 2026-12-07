@@ -501,7 +501,9 @@ pnpm run build && pnpm run products:full-sync:prod
 
 **Parâmetros de consulta:**
 
-- `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status`, `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `15`) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
+- `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status`, `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `30`) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
+  - A API da Shopee limita cada consulta a 15 dias. Quando `interval_days` é maior que 15, o backend divide o período em janelas de até 15 dias e faz uma requisição à Shopee para cada janela, combinando os resultados em uma única resposta paginada.
+  - O `cursor` retornado nesses casos é composto e deve ser reenviado sem alterações, pois ele guarda a posição de paginação de cada janela.
 - `GET /orders/details/:shop_id`: `order_id_list` como lista separada por vírgula (máximo `50` IDs).
 
 #### Relatórios (`/api/v1/report`)
@@ -513,7 +515,7 @@ pnpm run build && pnpm run products:full-sync:prod
 
 **Parâmetros de consulta:**
 
-- `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`.
+- `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days` de `1` a `30`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`.
 - `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
 
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:

@@ -80,7 +80,7 @@ describe('OrdersService', () => {
 
       const result = await service.getOrderList(orderListData);
 
-      expect(result).toEqual({ order_list: [{ order_sn: '123' }] });
+      expect(result).toEqual({ order_list: [{ order_sn: '123' }], more: false, next_cursor: null });
       expect(shopeeTokenService.getValidAccessToken).toHaveBeenCalledWith('user-1', 'shop-1');
       expect(shopeeAuthService.generateSignedUrl).toHaveBeenCalledWith({
         path: '/api/v2/order/get_order_list',
@@ -138,6 +138,87 @@ describe('OrdersService', () => {
 
       const fetchCall = (global.fetch as jest.Mock).mock.calls[0][0] as string;
       expect(fetchCall).toContain(`order_status=${OrderStatus.COMPLETED}`);
+    });
+
+    it('deve dividir 30 dias em duas janelas de até 15 dias', async () => {
+      const nowInSeconds = Math.floor(new Date('2026-01-31T00:00:00.000Z').getTime() / 1000);
+      const dayInSeconds = 60 * 60 * 24;
+      jest.spyOn(Date, 'now').mockReturnValue(nowInSeconds * 1000);
+
+      const fetchMock = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({
+            response: { order_list: [{ order_sn: 'RECENTE' }], more: true, next_cursor: 'recente' },
+          }),
+        } as never)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest
+            .fn()
+            .mockResolvedValue({ response: { order_list: [{ order_sn: 'ANTIGO' }], more: false, next_cursor: '' } }),
+        } as never);
+
+      const result = await service.getOrderList({ ...orderListData, interval_days: 30 });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      const [recentUrl, olderUrl] = (fetchMock.mock.calls as [string][]).map(([url]) => url);
+      expect(recentUrl).toContain(`time_from=${nowInSeconds - 15 * dayInSeconds}`);
+      expect(recentUrl).toContain(`time_to=${nowInSeconds}`);
+      expect(olderUrl).toContain(`time_from=${nowInSeconds - 30 * dayInSeconds}`);
+      expect(olderUrl).toContain(`time_to=${nowInSeconds - 15 * dayInSeconds}`);
+      expect(recentUrl).toContain('page_size=10');
+      expect(olderUrl).toContain('page_size=10');
+
+      expect(result.order_list).toEqual([{ order_sn: 'RECENTE' }, { order_sn: 'ANTIGO' }]);
+      expect(result.more).toBe(true);
+      expect(result.next_cursor).toEqual(expect.any(String));
+    });
+
+    it('deve continuar a paginação apenas na janela que ainda possui cursor', async () => {
+      const nowInSeconds = Math.floor(new Date('2026-01-31T00:00:00.000Z').getTime() / 1000);
+      const dayInSeconds = 60 * 60 * 24;
+      jest.spyOn(Date, 'now').mockReturnValue(nowInSeconds * 1000);
+
+      const fetchMock = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({
+            response: { order_list: [{ order_sn: 'RECENTE' }], more: true, next_cursor: 'recente' },
+          }),
+        } as never)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest
+            .fn()
+            .mockResolvedValue({ response: { order_list: [{ order_sn: 'ANTIGO' }], more: false, next_cursor: '' } }),
+        } as never)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({ response: { order_list: [{ order_sn: 'RECENTE-2' }], more: false } }),
+        } as never);
+
+      const firstPage = await service.getOrderList({ ...orderListData, interval_days: 30 });
+      const secondPage = await service.getOrderList({
+        ...orderListData,
+        interval_days: 30,
+        cursor: firstPage.next_cursor ?? undefined,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      const thirdUrl = (fetchMock.mock.calls[2] as [string])[0];
+      expect(thirdUrl).toContain('cursor=recente');
+      expect(thirdUrl).toContain(`time_from=${nowInSeconds - 15 * dayInSeconds}`);
+      expect(thirdUrl).toContain(`time_to=${nowInSeconds}`);
+      expect(thirdUrl).toContain('page_size=20');
+
+      expect(secondPage.order_list).toEqual([{ order_sn: 'RECENTE-2' }]);
+      expect(secondPage.more).toBe(false);
+      expect(secondPage.next_cursor).toBeNull();
     });
   });
 
