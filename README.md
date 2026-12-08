@@ -504,6 +504,7 @@ pnpm run build && pnpm run products:full-sync:prod
 **Parâmetros de consulta:**
 
 - `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status`, `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `30`) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
+  - `interval_days=1` ("hoje") considera o período **desde 00:00 no fuso `America/Sao_Paulo`** até o momento da consulta. Para os demais valores, a janela é rolante (últimas N × 24h).
   - A API da Shopee limita cada consulta a 15 dias. Quando `interval_days` é maior que 15, o backend divide o período em janelas de até 15 dias e faz uma requisição à Shopee para cada janela, combinando os resultados em uma única resposta paginada.
   - O `cursor` retornado nesses casos é composto e deve ser reenviado sem alterações, pois ele guarda a posição de paginação de cada janela.
 - `GET /orders/details/:shop_id`: `order_id_list` como lista separada por vírgula (máximo `50` IDs).
@@ -518,12 +519,14 @@ pnpm run build && pnpm run products:full-sync:prod
 
 **Parâmetros de consulta:**
 
-- `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days` de `1` a `30`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`.
+- `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days` de `1` a `30`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`. O frontend envia `time_range_field=create_time`.
 - `GET /report/orders/totals/:shop_id`: aceita `order_status`, `time_range_field` e `interval_days`. Percorre todas as páginas (até 5.000 pedidos; acima disso retorna 400) e busca o escrow em lotes de 50 pedidos. Os totais não dependem da página exibida.
 - `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
 
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:
 - O **resumo** (`summary`) agrega os pedidos retornados com: total de pedidos (`total_orders`), receita total (`total_revenue`), frete (`total_shipping`), tarifa Shopee (`total_shopee_commission`), custo de aquisição dos itens (`total_items_cost`), impostos (`total_government_taxes`), custo total (`total_cost`), lucro líquido (`total_net_profit`) e margem geral (`overall_margin_percent`).
+- **Data do pedido** (`create_time`): timestamp Unix (segundos) de criação do pedido na Shopee, obtido via `get_order_detail` e cacheado por pedido. Retorna `null` quando os detalhes não puderam ser carregados, sem impedir o restante do relatório.
+- **Transportadora** (`shipping_carrier`, `logistics_channel_id`): nome do canal logístico e ID do primeiro pacote, também obtidos via `get_order_detail`. Exemplos: `Shopee Xpress` e `Shopee Entrega Direta` (canal `90022` no Brasil). Retorna `null` quando indisponível, sem impedir o restante do relatório.
 - **Receita** (`total_amount`, `shipping_paid_by_seller`, `unit_price`, `revenue`): `total_amount` é a soma de `unit_price × quantity` dos itens (sem frete); demais campos vêm dos dados financeiros da Shopee.
 - **Frete pago pelo vendedor** (`shipping_paid_by_seller`) calculado como `actual_shipping_fee - buyer_paid_shipping_fee - shopee_shipping_rebate - shipping_fee_discount_from_3pl`.
 - **Tarifa Shopee** (`shopee_commission`) = `commission_fee` + `service_fee` dos dados financeiros da Shopee (comissão + taxa de serviço).
