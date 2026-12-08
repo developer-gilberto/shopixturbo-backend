@@ -26,8 +26,17 @@ export interface ShopeeOrderListResult {
   next_cursor: string | null;
 }
 
+export interface ShopeeOrderPackage {
+  shipping_carrier?: string;
+  logistics_channel_id?: number;
+  [key: string]: unknown;
+}
+
 export interface ShopeeOrderDetail {
   order_sn: string;
+  create_time?: number;
+  shipping_carrier?: string;
+  package_list?: ShopeeOrderPackage[];
   [key: string]: unknown;
 }
 

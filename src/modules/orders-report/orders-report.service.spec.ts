@@ -175,7 +175,7 @@ describe('OrdersReportService', () => {
         },
         {
           provide: OrdersService,
-          useValue: { getOrderList: jest.fn() },
+          useValue: { getOrderList: jest.fn(), getOrderDetails: jest.fn() },
         },
         {
           provide: ProductsService,
@@ -225,6 +225,8 @@ describe('OrdersReportService', () => {
     ordersService = module.get(OrdersService);
     productsService = module.get(ProductsService);
     cacheService = module.get(CacheService);
+
+    ordersService.getOrderDetails.mockResolvedValue({ order_list: [] } as never);
   });
 
   afterEach(() => {
@@ -317,12 +319,27 @@ describe('OrdersReportService', () => {
   describe('getOrdersReport', () => {
     it('monta o relatório completo com custos e lucros calculados', async () => {
       ordersService.getOrderList.mockResolvedValue(ordersList as never);
+      ordersService.getOrderDetails.mockResolvedValue({
+        order_list: [
+          {
+            order_sn: '260830NDGSTMP6',
+            create_time: 1750000000,
+            shipping_carrier: 'Shopee Xpress',
+            package_list: [{ shipping_carrier: 'Shopee Xpress', logistics_channel_id: 30029 }],
+          },
+        ],
+      } as never);
       productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
       const fetchSpy = mockFetchOk({ response: [{ escrow_detail: escrowDetail }] });
 
       const result = await service.getOrdersReport(getOrderListData);
 
       expect(ordersService.getOrderList).toHaveBeenCalledWith(getOrderListData);
+      expect(ordersService.getOrderDetails).toHaveBeenCalledWith({
+        userId: 'user-1',
+        shopId: 'shop-1',
+        order_id_list: ['260830NDGSTMP6'],
+      });
       expect(productsService.getEspecificProductsByIds).toHaveBeenCalledWith('user-1', 'shop-1', [
         '885178163',
         '885178164',
@@ -335,6 +352,9 @@ describe('OrdersReportService', () => {
       expect(result.orders).toHaveLength(1);
       const order = result.orders[0];
       expect(order.order_sn).toBe('260830NDGSTMP6');
+      expect(order.create_time).toBe(1750000000);
+      expect(order.shipping_carrier).toBe('Shopee Xpress');
+      expect(order.logistics_channel_id).toBe(30029);
       expect(order.order_status).toBe(OrderStatus.COMPLETED);
       expect(order.payment_method).toBe('Pix');
       expect(order.total_amount).toBeCloseTo(58.89, 2);
@@ -358,6 +378,17 @@ describe('OrdersReportService', () => {
       expect(result.summary.orders_with_missing_cost_data).toEqual([]);
 
       expect(result.pagination).toEqual({ more: true, next_cursor: '3' });
+    });
+
+    it('mantém o relatório mesmo quando a data de criação não pode ser carregada', async () => {
+      ordersService.getOrderList.mockResolvedValue(ordersList as never);
+      ordersService.getOrderDetails.mockRejectedValue(new Error('Shopee indisponível'));
+      productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+      mockFetchOk({ response: [{ escrow_detail: escrowDetail }] });
+
+      const result = await service.getOrdersReport(getOrderListData);
+
+      expect(result.orders[0].create_time).toBeNull();
     });
 
     it('lança NotFoundException quando não há pedidos na lista', async () => {

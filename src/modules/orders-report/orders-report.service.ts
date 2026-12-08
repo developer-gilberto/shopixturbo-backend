@@ -6,6 +6,7 @@ import { constants } from 'src/configs/constants.config';
 import { Env } from 'src/configs/env.schema';
 import { ShopeeAuthService } from '../integrations/shopee/auth/shopee-auth.service';
 import { ShopeeTokenService } from '../integrations/shopee/token/shopee-token.service';
+import type { ShopeeOrderDetail } from '../orders/orders.service';
 import { OrdersService } from '../orders/orders.service';
 import { GetOrderList } from '../orders/orders.type';
 import { ProductsService } from '../products/products.service';
@@ -24,6 +25,12 @@ import {
   SummaryResult,
 } from './orders-report.type';
 import { OrdersReportCalculator } from './orders-report-calculator.service';
+
+interface OrderDetailsInfo {
+  createTime: number | null;
+  shippingCarrier: string | null;
+  logisticsChannelId: number | null;
+}
 
 @Injectable()
 export class OrdersReportService {
@@ -68,11 +75,14 @@ export class OrdersReportService {
     }
 
     const ordersIdList = ordersList.order_list.map((order) => order.order_sn);
-    const escrowDetails = await this.getEscrowDetailsBatch({
-      userId: data.userId,
-      shopId: data.shopId,
-      order_ids: ordersIdList,
-    });
+    const [escrowDetails, orderDetailsInfoByOrderSn] = await Promise.all([
+      this.getEscrowDetailsBatch({
+        userId: data.userId,
+        shopId: data.shopId,
+        order_ids: ordersIdList,
+      }),
+      this.getOrderDetailsInfo(data, ordersIdList),
+    ]);
 
     if (!escrowDetails.length) {
       throw new NotFoundException('Detalhes do pagamento dos pedidos não encontrados');
@@ -100,6 +110,9 @@ export class OrdersReportService {
 
       return {
         order_sn: order.order_sn,
+        create_time: orderDetailsInfoByOrderSn.get(order.order_sn)?.createTime ?? null,
+        shipping_carrier: orderDetailsInfoByOrderSn.get(order.order_sn)?.shippingCarrier ?? null,
+        logistics_channel_id: orderDetailsInfoByOrderSn.get(order.order_sn)?.logisticsChannelId ?? null,
         order_status: order.order_status,
         payment_method: result.paymentMethod,
         total_amount: this.calculator.fromCents(result.totalAmountCents),
@@ -137,6 +150,68 @@ export class OrdersReportService {
         more: ordersList.more,
         next_cursor: ordersList.next_cursor,
       },
+    };
+  }
+
+  /**
+   * Busca informações complementares dos pedidos nos detalhes da Shopee
+   * (data de criação e transportadora). O `get_order_list` não devolve esses
+   * campos, por isso consultamos os detalhes em lotes de até 50 pedidos,
+   * usando o cache por pedido.
+   */
+  private async getOrderDetailsInfo(
+    data: Pick<GetOrderList, 'userId' | 'shopId'>,
+    orderSns: string[],
+  ): Promise<Map<string, OrderDetailsInfo>> {
+    const infoByOrderSn = new Map<string, OrderDetailsInfo>();
+
+    for (let index = 0; index < orderSns.length; index += constants.SHOPEE_MAX_ORDER_SN_LIST) {
+      const chunk = orderSns.slice(index, index + constants.SHOPEE_MAX_ORDER_SN_LIST);
+
+      try {
+        const details = await this.ordersService.getOrderDetails({
+          userId: data.userId,
+          shopId: data.shopId,
+          order_id_list: chunk,
+        });
+
+        for (const detail of details.order_list) {
+          infoByOrderSn.set(detail.order_sn, this.mapOrderDetailsInfo(detail));
+        }
+      } catch (error) {
+        // Esses dados são complementares: uma falha aqui não deve impedir o relatório.
+        this.logger.error('API Shopee: falha ao buscar detalhes complementares dos pedidos:\n', error);
+      }
+    }
+
+    return infoByOrderSn;
+  }
+
+  private mapOrderDetailsInfo(detail: ShopeeOrderDetail): OrderDetailsInfo {
+    const packages = detail.package_list ?? [];
+
+    const packageCarriers = packages
+      .map((pkg) => pkg.shipping_carrier)
+      .filter((carrier): carrier is string => typeof carrier === 'string' && carrier.trim().length > 0)
+      .map((carrier) => carrier.trim());
+
+    const orderCarrier =
+      typeof detail.shipping_carrier === 'string' && detail.shipping_carrier.trim().length > 0
+        ? detail.shipping_carrier.trim()
+        : null;
+
+    const carriers = packageCarriers.length > 0 ? packageCarriers : orderCarrier ? [orderCarrier] : [];
+    const uniqueCarriers = [...new Set(carriers)];
+
+    const logisticsChannelId =
+      packages
+        .map((pkg) => pkg.logistics_channel_id)
+        .filter((channelId): channelId is number => typeof channelId === 'number')[0] ?? null;
+
+    return {
+      createTime: typeof detail.create_time === 'number' ? detail.create_time : null,
+      shippingCarrier: uniqueCarriers.length > 0 ? uniqueCarriers.join(' / ') : null,
+      logisticsChannelId,
     };
   }
 

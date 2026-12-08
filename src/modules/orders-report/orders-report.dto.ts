@@ -90,6 +90,30 @@ export class OrderReportItemDTO {
   })
   order_sn: string;
 
+  @ApiPropertyOptional({
+    example: 1750000000,
+    nullable: true,
+    description:
+      'Timestamp Unix (segundos) de criação do pedido na Shopee. Null quando não foi possível carregar os detalhes do pedido.',
+  })
+  create_time: number | null;
+
+  @ApiPropertyOptional({
+    example: 'Shopee Xpress',
+    nullable: true,
+    description:
+      'Transportadora logística do pedido, como “Shopee Xpress” ou “Shopee Entrega Direta”. Em pedidos com pacotes em canais diferentes, os nomes são unidos por " / ". Null quando não foi possível carregar os detalhes.',
+  })
+  shipping_carrier: string | null;
+
+  @ApiPropertyOptional({
+    example: 30029,
+    nullable: true,
+    description:
+      'ID do canal logístico do primeiro pacote do pedido. 90022 identifica Shopee Entrega Direta no Brasil. Null quando não foi possível carregar os detalhes.',
+  })
+  logistics_channel_id: number | null;
+
   @ApiProperty({
     example: 'READY_TO_SHIP',
     description: 'Status atual do pedido na Shopee.',
