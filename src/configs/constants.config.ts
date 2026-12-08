@@ -22,6 +22,8 @@ export const constants = {
   MAX_TIME_INTERVAL_ORDERS: 15,
   MAX_ORDER_INTERVAL_DAYS: 30,
   DAY_IN_SECONDS: 60 * 60 * 24,
+  // Fuso usado para definir "hoje" (início do dia) nos filtros de período.
+  APP_TIME_ZONE: 'America/Sao_Paulo',
 
   MAX_NUMBER_PRODUCTS_TO_UPDATE: 100,
 

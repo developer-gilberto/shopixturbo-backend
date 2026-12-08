@@ -5,10 +5,85 @@ export interface TimeRange {
   timestampTo: number;
 }
 
+interface ZonedDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = formatterCache.get(timeZone);
+  if (cached) return cached;
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  formatterCache.set(timeZone, formatter);
+  return formatter;
+}
+
+function getZonedDateParts(instantSeconds: number, timeZone: string): ZonedDateParts {
+  const parts = getFormatter(timeZone).formatToParts(new Date(instantSeconds * 1000));
+  const values = new Map(parts.map(({ type, value }) => [type, value]));
+
+  return {
+    year: Number(values.get('year')),
+    month: Number(values.get('month')),
+    day: Number(values.get('day')),
+    hour: Number(values.get('hour')),
+    minute: Number(values.get('minute')),
+    second: Number(values.get('second')),
+  };
+}
+
+/** Diferença (em segundos) entre o horário de parede do fuso e o UTC. */
+function getTimeZoneOffsetSeconds(instantSeconds: number, timeZone: string): number {
+  const parts = getZonedDateParts(instantSeconds, timeZone);
+  const wallClockAsUtc =
+    Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) / 1000;
+
+  return wallClockAsUtc - instantSeconds;
+}
+
+/**
+ * Timestamp (segundos) do início do dia (00:00) no fuso informado.
+ *
+ * Diferente de subtrair 24 horas, isso faz com que "hoje" signifique o dia do
+ * calendário local, e não uma janela rolante.
+ */
+export function getStartOfDaySeconds(instantSeconds: number, timeZone: string = constants.APP_TIME_ZONE): number {
+  const parts = getZonedDateParts(instantSeconds, timeZone);
+  const localMidnightAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day) / 1000;
+  const offsetAtInstant = getTimeZoneOffsetSeconds(instantSeconds, timeZone);
+
+  // O primeiro cálculo pode cair antes de uma transição de horário de verão;
+  // o segundo usa o offset do próprio início do dia.
+  const firstGuess = localMidnightAsUtc - offsetAtInstant;
+
+  return localMidnightAsUtc - getTimeZoneOffsetSeconds(firstGuess, timeZone);
+}
+
 /**
  * Divide o intervalo solicitado em janelas de até 15 dias (limite da API da
  * Shopee para `get_order_list`). As janelas são retornadas da mais recente para
  * a mais antiga.
+ *
+ * Para `daysAgo = 1` ("hoje") a janela vai do início do dia local
+ * (`constants.APP_TIME_ZONE`) até agora. Para os demais intervalos, a janela é
+ * rolante (últimas N × 24h).
  *
  * `nowSeconds` permite ancorar as janelas em um bucket de cache, mantendo as
  * URLs e as chaves de cache estáveis durante o período de reutilização.
@@ -22,6 +97,13 @@ export function getTimeRanges(
   const totalDays = Math.max(1, Math.ceil(daysAgo));
 
   const now = nowSeconds;
+
+  if (totalDays === 1) {
+    const startOfDay = getStartOfDaySeconds(now);
+
+    return [{ timestampFrom: Math.min(now, startOfDay), timestampTo: now }];
+  }
+
   const ranges: TimeRange[] = [];
 
   let timestampTo = now;
