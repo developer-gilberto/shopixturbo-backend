@@ -3,10 +3,14 @@ export const constants = {
 
   EMAIL_TOKEN_EXP_IN_PLAIN_TEXT: '30 minutos',
 
+  PASSWORD_RESET_TOKEN_EXP_IN_PLAIN_TEXT: '30 minutos',
+  PASSWORD_RESET_TOKEN_TTL_MS: 1000 * 60 * 30,
+
   APPLICATION_NAME: 'ShopixTurbo',
 
   MAIL_QUEUE: 'mail',
   SEND_VERIFICATION_EMAIL_JOB: 'send-verification-email',
+  SEND_PASSWORD_RESET_EMAIL_JOB: 'send-password-reset-email',
 
   PRODUCTS_SYNC_QUEUE: 'products-sync',
   PRODUCTS_SYNC_JOB: 'products-sync-job',

@@ -17,6 +17,9 @@ export class MailProcessor extends WorkerHost {
       case constants.SEND_VERIFICATION_EMAIL_JOB:
         await this.handleSendVerificationEmail(job);
         break;
+      case constants.SEND_PASSWORD_RESET_EMAIL_JOB:
+        await this.handleSendPasswordResetEmail(job);
+        break;
       default:
         this.logger.warn(`Job desconhecido recebido: ${job.name}`);
     }
@@ -26,5 +29,11 @@ export class MailProcessor extends WorkerHost {
     const { to, token } = job.data;
     this.logger.log(`Processando envio de email para "${to}" (${job.attemptsMade + 1}° tentativa)`);
     await this.mailService.sendVerificationEmail(to, token);
+  }
+
+  private async handleSendPasswordResetEmail(job: Job): Promise<void> {
+    const { to, token } = job.data;
+    this.logger.log(`Processando envio de email de redefinição para "${to}" (${job.attemptsMade + 1}° tentativa)`);
+    await this.mailService.sendPasswordResetEmail(to, token);
   }
 }

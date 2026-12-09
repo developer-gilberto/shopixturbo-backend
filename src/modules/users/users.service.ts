@@ -51,4 +51,16 @@ export class UsersService {
   async updateEmailVerificationToken(userId: string, data: { token: string; expiresAt: Date }) {
     return await this.usersRepository.updateVerificationToken(userId, data);
   }
+
+  async getByPasswordResetToken(token: string) {
+    return await this.usersRepository.getByPasswordResetToken(token);
+  }
+
+  async updatePasswordResetToken(userId: string, data: { token: string; expiresAt: Date }) {
+    return await this.usersRepository.updatePasswordResetToken(userId, data);
+  }
+
+  async resetPassword(userId: string, passwordHash: string) {
+    return await this.usersRepository.resetPassword(userId, passwordHash);
+  }
 }

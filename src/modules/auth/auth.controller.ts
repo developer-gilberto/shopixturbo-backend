@@ -9,7 +9,11 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { UserResponseDTO } from '../users/users.dto';
 import {
   EmailDTO,
+  ForgotPasswordDTO,
+  ForgotPasswordResponseDTO,
   ResendVerifyEmailResponseDTO,
+  ResetPasswordDTO,
+  ResetPasswordResponseDTO,
   SignInDTO,
   SignInResponseDTO,
   SignUpDTO,
@@ -66,6 +70,26 @@ export class AuthController {
   })
   async resendVerificationEmail(@Body() body: EmailDTO) {
     return this.authService.resendVerificationEmail(body.email);
+  }
+
+  @Post('forgot-password')
+  @ApiResponse({
+    status: HttpStatus.ACCEPTED,
+    type: ForgotPasswordResponseDTO,
+    description: 'Envia um link de redefinição de senha se o email estiver cadastrado',
+  })
+  async forgotPassword(@Body() body: ForgotPasswordDTO) {
+    return this.authService.forgotPassword(body.email);
+  }
+
+  @Post('reset-password')
+  @ApiResponse({
+    status: HttpStatus.OK,
+    type: ResetPasswordResponseDTO,
+    description: 'Redefine a senha do usuário usando um token válido',
+  })
+  async resetPassword(@Body() body: ResetPasswordDTO) {
+    return this.authService.resetPassword(body.token, body.password);
   }
 
   @Get('me')

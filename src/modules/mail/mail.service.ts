@@ -6,6 +6,7 @@ import * as nodemailer from 'nodemailer';
 import { constants } from 'src/configs/constants.config';
 import { Env } from 'src/configs/env.schema';
 import { getVerificationEmailTemplate } from './templates/email-verification.template';
+import { getPasswordResetEmailTemplate } from './templates/password-reset.template';
 
 @Injectable()
 export class MailService implements OnModuleInit {
@@ -13,6 +14,7 @@ export class MailService implements OnModuleInit {
 
   private readonly transporter: nodemailer.Transporter;
   private readonly baseApiUrl: string;
+  private readonly frontendUrl: string;
   private readonly smtpUser: string;
   private readonly smtpHost: string;
   private readonly smtpPort: number;
@@ -25,6 +27,7 @@ export class MailService implements OnModuleInit {
 
   constructor(private readonly configService: ConfigService<Env>) {
     this.baseApiUrl = this.configService.getOrThrow<string>('BASE_API_URL');
+    this.frontendUrl = this.configService.getOrThrow<string>('FRONTEND_URL');
     this.mailFrom = this.configService.getOrThrow<string>('MAIL_FROM');
     this.mailFromName = this.configService.get<string>('MAIL_FROM_NAME') ?? constants.APPLICATION_NAME;
     this.mailtrapToken = this.configService.get<string>('MAILTRAP_TOKEN') ?? '';
@@ -96,5 +99,31 @@ export class MailService implements OnModuleInit {
     });
 
     this.logger.log(`Email de verificação enviado para "${to}"`);
+  }
+
+  async sendPasswordResetEmail(to: string, token: string): Promise<void> {
+    const resetUrl = `${this.frontendUrl}/reset-password?token=${token}`;
+
+    const htmlPasswordReset = getPasswordResetEmailTemplate({
+      resetUrl,
+      appName: constants.APPLICATION_NAME,
+      tokenExpirationInText: constants.PASSWORD_RESET_TOKEN_EXP_IN_PLAIN_TEXT,
+    });
+
+    await this.transporter.sendMail({
+      from: `${this.mailFromName} <${this.mailFrom}>`,
+      to,
+      subject: `${constants.APPLICATION_NAME} - Redefina sua senha.`,
+      html: htmlPasswordReset,
+      attachments: [
+        {
+          filename: 'logo-full-shopixturbo-1536x1024.png',
+          path: join(process.cwd(), 'assets', 'logo-full-shopixturbo-1536x1024.png'),
+          cid: 'logo',
+        },
+      ],
+    });
+
+    this.logger.log(`Email de redefinição de senha enviado para "${to}"`);
   }
 }

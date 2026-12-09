@@ -1,5 +1,11 @@
 import * as crypto from 'node:crypto';
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { TokenPayload } from 'src/common/types/token-payload.type';
@@ -103,6 +109,53 @@ export class AuthService {
 
     return {
       message: 'Se o email estiver cadastrado, você receberá um novo link de verificação.',
+    };
+  }
+
+  async forgotPassword(email: string) {
+    const genericMessage = {
+      message: 'Se o email estiver cadastrado, você receberá um link para redefinir sua senha.',
+    };
+
+    const user = await this.userService.getByEmail(email);
+
+    if (!user) {
+      return genericMessage;
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + constants.PASSWORD_RESET_TOKEN_TTL_MS);
+
+    await this.userService.updatePasswordResetToken(user.id, {
+      token: tokenHash,
+      expiresAt,
+    });
+
+    await this.mailProducer.sendPasswordResetEmail(user.email, rawToken);
+
+    return genericMessage;
+  }
+
+  async resetPassword(token: string, password: string) {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    const user = await this.userService.getByPasswordResetToken(tokenHash);
+
+    if (!user || !user.password_reset_token_expires_at) {
+      throw new BadRequestException('Este link de redefinição é inválido ou expirou. Solicite um novo link.');
+    }
+
+    if (user.password_reset_token_expires_at < new Date()) {
+      throw new BadRequestException('Este link de redefinição é inválido ou expirou. Solicite um novo link.');
+    }
+
+    const passwordHash = await bcrypt.hash(password, constants.SALT_PASSWORD);
+
+    await this.userService.resetPassword(user.id, passwordHash);
+
+    return {
+      message: 'Senha redefinida com sucesso. Você já pode fazer login.',
     };
   }
 

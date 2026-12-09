@@ -119,4 +119,74 @@ export class UsersRepository {
       throw new InternalServerErrorException('Falha ao atualizar o token de verificação do usuário.');
     }
   }
+
+  async getByPasswordResetToken(tokenHash: string) {
+    try {
+      return this.prismaClient.user.findFirst({
+        where: {
+          password_reset_token: tokenHash,
+        },
+        omit: {
+          email_verification_token: true,
+          email_verification_token_expires_at: true,
+        },
+      });
+    } catch (err) {
+      this.logger.error(`Prisma: falha ao buscar usuário com token de redefinição de senha \n`, err);
+      throw new InternalServerErrorException('Falha ao buscar o usuário.');
+    }
+  }
+
+  async updatePasswordResetToken(userId: string, data: { token: string; expiresAt: Date }) {
+    try {
+      return this.prismaClient.user.update({
+        where: { id: userId },
+        data: {
+          password_reset_token: data.token,
+          password_reset_token_expires_at: data.expiresAt,
+        },
+        omit: {
+          password: true,
+          email_verification_token: true,
+          email_verification_token_expires_at: true,
+          password_reset_token: true,
+          password_reset_token_expires_at: true,
+        },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Prisma: falha ao atualizar o token de redefinição de senha do usuário com userId "${userId}" \n`,
+        err,
+      );
+      throw new InternalServerErrorException('Falha ao atualizar o token de redefinição de senha.');
+    }
+  }
+
+  async resetPassword(userId: string, passwordHash: string) {
+    try {
+      const user = await this.prismaClient.user.update({
+        where: { id: userId },
+        data: {
+          password: passwordHash,
+          password_reset_token: null,
+          password_reset_token_expires_at: null,
+          password_changed_at: new Date(),
+        },
+        omit: {
+          password: true,
+          email_verification_token: true,
+          email_verification_token_expires_at: true,
+          password_reset_token: true,
+          password_reset_token_expires_at: true,
+        },
+      });
+
+      await this.redisService.delete(cache.userMeKey(userId));
+
+      return user;
+    } catch (err) {
+      this.logger.error(`Prisma: falha ao redefinir a senha do usuário com userId "${userId}" \n`, err);
+      throw new InternalServerErrorException('Falha ao redefinir a senha.');
+    }
+  }
 }
