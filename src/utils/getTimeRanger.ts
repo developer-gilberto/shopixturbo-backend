@@ -64,9 +64,14 @@ function getTimeZoneOffsetSeconds(instantSeconds: number, timeZone: string): num
  * Diferente de subtrair 24 horas, isso faz com que "hoje" signifique o dia do
  * calendário local, e não uma janela rolante.
  */
-export function getStartOfDaySeconds(instantSeconds: number, timeZone: string = constants.APP_TIME_ZONE): number {
-  const parts = getZonedDateParts(instantSeconds, timeZone);
-  const localMidnightAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day) / 1000;
+function getStartOfLocalDateSeconds(
+  instantSeconds: number,
+  year: number,
+  month: number,
+  day: number,
+  timeZone: string,
+): number {
+  const localMidnightAsUtc = Date.UTC(year, month - 1, day) / 1000;
   const offsetAtInstant = getTimeZoneOffsetSeconds(instantSeconds, timeZone);
 
   // O primeiro cálculo pode cair antes de uma transição de horário de verão;
@@ -76,14 +81,35 @@ export function getStartOfDaySeconds(instantSeconds: number, timeZone: string = 
   return localMidnightAsUtc - getTimeZoneOffsetSeconds(firstGuess, timeZone);
 }
 
+export function getStartOfDaySeconds(instantSeconds: number, timeZone: string = constants.APP_TIME_ZONE): number {
+  const parts = getZonedDateParts(instantSeconds, timeZone);
+
+  return getStartOfLocalDateSeconds(instantSeconds, parts.year, parts.month, parts.day, timeZone);
+}
+
+/** Timestamp (segundos) do início do dia seguinte no fuso informado. */
+export function getStartOfNextDaySeconds(instantSeconds: number, timeZone: string = constants.APP_TIME_ZONE): number {
+  const parts = getZonedDateParts(instantSeconds, timeZone);
+  const nextDay = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
+
+  return getStartOfLocalDateSeconds(
+    instantSeconds,
+    nextDay.getUTCFullYear(),
+    nextDay.getUTCMonth() + 1,
+    nextDay.getUTCDate(),
+    timeZone,
+  );
+}
+
 /**
  * Divide o intervalo solicitado em janelas de até 15 dias (limite da API da
  * Shopee para `get_order_list`). As janelas são retornadas da mais recente para
  * a mais antiga.
  *
  * Para `daysAgo = 1` ("hoje") a janela vai do início do dia local
- * (`constants.APP_TIME_ZONE`) até agora. Para os demais intervalos, a janela é
- * rolante (últimas N × 24h).
+ * (`constants.APP_TIME_ZONE`) ao início do dia seguinte, critério usado pela
+ * Shopee para contar pedidos aprovados em um dia. Para os demais intervalos,
+ * a janela é rolante (últimas N × 24h).
  *
  * `nowSeconds` permite ancorar as janelas em um bucket de cache, mantendo as
  * URLs e as chaves de cache estáveis durante o período de reutilização.
@@ -100,8 +126,14 @@ export function getTimeRanges(
 
   if (totalDays === 1) {
     const startOfDay = getStartOfDaySeconds(now);
+    const startOfNextDay = getStartOfNextDaySeconds(now);
 
-    return [{ timestampFrom: Math.min(now, startOfDay), timestampTo: now }];
+    return [
+      {
+        timestampFrom: Math.min(startOfDay, startOfNextDay),
+        timestampTo: startOfNextDay,
+      },
+    ];
   }
 
   const ranges: TimeRange[] = [];

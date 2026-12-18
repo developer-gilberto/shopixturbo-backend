@@ -185,6 +185,28 @@ describe('OrdersService', () => {
       expect(fetchCall).toContain(`order_status=${OrderStatus.COMPLETED}`);
     });
 
+    it('deve consultar o dia inteiro em America/Sao_Paulo para "hoje"', async () => {
+      // 31/01/2026 20:00 UTC = 31/01/2026 17:00 em São Paulo.
+      const nowInSeconds = Date.UTC(2026, 0, 31, 20, 0) / 1000;
+      jest.spyOn(Date, 'now').mockReturnValue(nowInSeconds * 1000);
+
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: {} }),
+      } as never);
+
+      await service.getOrderList({
+        ...orderListData,
+        interval_days: 1,
+        order_status: OrderStatus.READY_TO_SHIP,
+      });
+
+      const url = (fetchMock.mock.calls[0] as [string])[0];
+      expect(url).toContain(`time_from=${Date.UTC(2026, 0, 31, 3, 0) / 1000}`);
+      expect(url).toContain(`time_to=${Date.UTC(2026, 1, 1, 3, 0) / 1000}`);
+      expect(url).toContain(`order_status=${OrderStatus.READY_TO_SHIP}`);
+    });
+
     it('deve dividir 30 dias em duas janelas de até 15 dias', async () => {
       const nowInSeconds = Math.floor(new Date('2026-01-31T00:00:00.000Z').getTime() / 1000);
       const dayInSeconds = 60 * 60 * 24;

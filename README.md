@@ -504,7 +504,7 @@ pnpm run build && pnpm run products:full-sync:prod
 **Parâmetros de consulta:**
 
 - `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status`, `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `30`) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
-  - `interval_days=1` ("hoje") considera o período **desde 00:00 no fuso `America/Sao_Paulo`** até o momento da consulta. Para os demais valores, a janela é rolante (últimas N × 24h).
+  - `interval_days=1` ("hoje") considera o período **de 00:00 ao início do dia seguinte no fuso `America/Sao_Paulo`** (dia inteiro), critério usado pela Shopee para contar pedidos aprovados em um dia. Para os demais valores, a janela é rolante (últimas N × 24h).
   - A API da Shopee limita cada consulta a 15 dias. Quando `interval_days` é maior que 15, o backend divide o período em janelas de até 15 dias e faz uma requisição à Shopee para cada janela, combinando os resultados em uma única resposta paginada.
   - O `cursor` retornado nesses casos é composto e deve ser reenviado sem alterações, pois ele guarda a posição de paginação de cada janela.
 - `GET /orders/details/:shop_id`: `order_id_list` como lista separada por vírgula (máximo `50` IDs).

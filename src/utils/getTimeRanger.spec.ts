@@ -1,10 +1,10 @@
-import { getStartOfDaySeconds, getTimeRanges } from './getTimeRanger';
+import { getStartOfDaySeconds, getStartOfNextDaySeconds, getTimeRanges } from './getTimeRanger';
 
 const DAY_IN_SECONDS = 60 * 60 * 24;
 
 describe('getTimeRanges', () => {
   describe('"hoje" (1 dia)', () => {
-    it('começa no início do dia em America/Sao_Paulo, não 24h atrás', () => {
+    it('vai do início do dia ao início do dia seguinte em America/Sao_Paulo', () => {
       // 08/12/2026 22:17 UTC = 08/12/2026 19:17 em São Paulo.
       const now = Date.UTC(2026, 11, 8, 22, 17) / 1000;
 
@@ -12,7 +12,8 @@ describe('getTimeRanges', () => {
         {
           // 08/12/2026 00:00 em São Paulo = 03:00 UTC.
           timestampFrom: Date.UTC(2026, 11, 8, 3, 0) / 1000,
-          timestampTo: now,
+          // 09/12/2026 00:00 em São Paulo = 03:00 UTC.
+          timestampTo: Date.UTC(2026, 11, 9, 3, 0) / 1000,
         },
       ]);
     });
@@ -24,7 +25,7 @@ describe('getTimeRanges', () => {
       expect(getTimeRanges(1, now)).toEqual([
         {
           timestampFrom: Date.UTC(2026, 11, 8, 3, 0) / 1000,
-          timestampTo: now,
+          timestampTo: Date.UTC(2026, 11, 9, 3, 0) / 1000,
         },
       ]);
     });
@@ -62,5 +63,14 @@ describe('getStartOfDaySeconds', () => {
     const instant = Date.UTC(2026, 11, 8, 15, 30) / 1000;
 
     expect(getStartOfDaySeconds(instant)).toBe(Date.UTC(2026, 11, 8, 3, 0) / 1000);
+  });
+});
+
+describe('getStartOfNextDaySeconds', () => {
+  it('calcula a meia-noite do dia seguinte no fuso padrão', () => {
+    // 31/12/2026 22:00 UTC = 31/12/2026 19:00 em São Paulo.
+    const instant = Date.UTC(2026, 11, 31, 22, 0) / 1000;
+
+    expect(getStartOfNextDaySeconds(instant)).toBe(Date.UTC(2027, 0, 1, 3, 0) / 1000);
   });
 });
