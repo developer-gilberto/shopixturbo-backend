@@ -8,6 +8,7 @@ describe('MailService', () => {
   const createConfigMock = (extra: Record<string, string> = {}) => {
     const values: Record<string, string> = {
       BASE_API_URL: 'http://localhost:3000',
+      FRONTEND_URL: 'http://localhost:3000',
       SMTP_USER: 'user',
       SMTP_HOST: 'localhost',
       SMTP_PORT: '2525',
