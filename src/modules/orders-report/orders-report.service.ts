@@ -55,7 +55,7 @@ export class OrdersReportService {
       userId: data.userId,
       shopId: data.shopId,
       intervalDays: data.interval_days,
-      orderStatus: data.order_status,
+      orderStatus: data.my_orders ? 'MY_ORDERS' : (data.order_status ?? ''),
       timeRangeField: data.time_range_field,
       offset: data.offset,
       pageSize: data.page_size,
@@ -113,7 +113,7 @@ export class OrdersReportService {
         create_time: orderDetailsInfoByOrderSn.get(order.order_sn)?.createTime ?? null,
         shipping_carrier: orderDetailsInfoByOrderSn.get(order.order_sn)?.shippingCarrier ?? null,
         logistics_channel_id: orderDetailsInfoByOrderSn.get(order.order_sn)?.logisticsChannelId ?? null,
-        order_status: order.order_status,
+        order_status: order.order_status ?? '',
         payment_method: result.paymentMethod,
         total_amount: this.calculator.fromCents(result.totalAmountCents),
         shipping_paid_by_seller: this.calculator.fromCents(result.shippingFeeCents),
@@ -225,7 +225,7 @@ export class OrdersReportService {
       userId: data.userId,
       shopId: data.shopId,
       intervalDays: data.interval_days,
-      orderStatus: data.order_status,
+      orderStatus: data.my_orders ? 'MY_ORDERS' : (data.order_status ?? ''),
       timeRangeField: data.time_range_field,
     });
 

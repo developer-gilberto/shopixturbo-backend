@@ -9,7 +9,8 @@ export interface GetOrderList {
   time_from?: number;
   time_to?: number;
   time_range_field: TimeRangeField;
-  order_status: OrderStatus;
+  order_status?: OrderStatus;
+  my_orders?: boolean;
   cursor?: string;
   response_optional_fields?: string;
   logistics_channel_id?: number;

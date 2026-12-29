@@ -28,6 +28,7 @@ export class OrdersController {
       page_size: query.page_size,
       interval_days: query.interval_days,
       order_status: query.order_status,
+      my_orders: query.my_orders,
       time_range_field: query.time_range_field,
     });
   }

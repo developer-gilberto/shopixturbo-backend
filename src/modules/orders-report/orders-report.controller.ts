@@ -35,6 +35,7 @@ export class OrdersReportController {
       page_size: query.page_size,
       interval_days: query.interval_days,
       order_status: query.order_status,
+      my_orders: query.my_orders,
       time_range_field: query.time_range_field,
       cursor: query.cursor,
     });
@@ -58,6 +59,7 @@ export class OrdersReportController {
       page_size: constants.ORDER_LIST_MAX_PAGE_SIZE,
       interval_days: query.interval_days,
       order_status: query.order_status,
+      my_orders: query.my_orders,
       time_range_field: query.time_range_field,
     });
   }

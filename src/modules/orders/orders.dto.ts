@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -11,6 +12,7 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { constants } from 'src/configs/constants.config';
 import { OrderStatus, TimeRangeField } from './orders.enum';
@@ -38,9 +40,24 @@ export class OrdersListDTO {
   @IsString()
   cursor?: string;
 
-  @ApiProperty({ enum: OrderStatus, example: OrderStatus.READY_TO_SHIP, description: 'Filtrar por status do pedido' })
+  @ApiPropertyOptional({
+    enum: OrderStatus,
+    example: OrderStatus.READY_TO_SHIP,
+    description: 'Filtrar por status do pedido. Omitido no modo "Meus pedidos".',
+  })
+  @ValidateIf((dto: OrdersListDTO) => !dto.my_orders)
   @IsEnum(OrderStatus)
-  order_status: OrderStatus;
+  order_status?: OrderStatus;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'Modo "Meus pedidos": lista todos os pedidos da loja sem filtro de status, enviando à Shopee somente os parâmetros obrigatórios (time_range_field, time_from, time_to e page_size) na primeira página.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined ? undefined : value === true || value === 'true'))
+  @IsBoolean()
+  my_orders?: boolean;
 
   @ApiProperty({
     enum: TimeRangeField,

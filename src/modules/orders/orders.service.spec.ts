@@ -185,6 +185,67 @@ describe('OrdersService', () => {
       expect(fetchCall).toContain(`order_status=${OrderStatus.COMPLETED}`);
     });
 
+    describe('modo "Meus pedidos" (my_orders)', () => {
+      it('deve enviar somente os parâmetros obrigatórios da Shopee na primeira página', async () => {
+        const mockResponse = {
+          ok: true,
+          json: jest.fn().mockResolvedValue({ response: {} }),
+        };
+        jest.spyOn(global, 'fetch').mockResolvedValue(mockResponse as never);
+
+        await service.getOrderList({
+          userId: 'user-1',
+          shopId: 'shop-1',
+          offset: 0,
+          page_size: 20,
+          interval_days: 15,
+          time_range_field: TimeRangeField.CREATE_TIME,
+          my_orders: true,
+        });
+
+        const fetchCall = (global.fetch as jest.Mock).mock.calls[0][0] as string;
+        const query = fetchCall.split('?')[1];
+        const shopeeParams = query.split('&').map((entry) => entry.split('=')[0]);
+
+        // signedUrl já contém os parâmetros comuns de autenticação (`sign` no mock);
+        // além deles, só os quatro obrigatórios documentados pela Shopee.
+        expect(shopeeParams).toEqual(['sign', 'page_size', 'time_range_field', 'time_from', 'time_to']);
+        expect(query).toContain('page_size=20');
+        expect(query).toContain('time_range_field=create_time');
+        expect(query).toMatch(/time_from=\d+/);
+        expect(query).toMatch(/time_to=\d+/);
+        expect(query).not.toContain('cursor=');
+        expect(query).not.toContain('order_status=');
+        expect(query).not.toContain('response_optional_fields=');
+        expect(query).not.toContain('request_order_status_pending=');
+      });
+
+      it('deve enviar cursor somente ao paginar, sem incluir order_status', async () => {
+        const mockResponse = {
+          ok: true,
+          json: jest.fn().mockResolvedValue({ response: {} }),
+        };
+        jest.spyOn(global, 'fetch').mockResolvedValue(mockResponse as never);
+
+        await service.getOrderList({
+          userId: 'user-1',
+          shopId: 'shop-1',
+          offset: 0,
+          page_size: 20,
+          interval_days: 15,
+          time_range_field: TimeRangeField.CREATE_TIME,
+          my_orders: true,
+          cursor: '20',
+        });
+
+        const fetchCall = (global.fetch as jest.Mock).mock.calls[0][0] as string;
+        expect(fetchCall).toContain('cursor=20');
+        expect(fetchCall).not.toContain('order_status=');
+        expect(fetchCall).not.toContain('response_optional_fields=');
+        expect(fetchCall).not.toContain('request_order_status_pending=');
+      });
+    });
+
     it('deve consultar o dia inteiro em America/Sao_Paulo para "hoje"', async () => {
       // 31/01/2026 20:00 UTC = 31/01/2026 17:00 em São Paulo.
       const nowInSeconds = Date.UTC(2026, 0, 31, 20, 0) / 1000;

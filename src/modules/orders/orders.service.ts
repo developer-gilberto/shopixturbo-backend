@@ -191,7 +191,7 @@ export class OrdersService {
       userId: data.userId,
       shopId: data.shopId,
       intervalDays: data.interval_days,
-      orderStatus: data.order_status,
+      orderStatus: data.my_orders ? 'MY_ORDERS' : (data.order_status ?? ''),
       timeRangeField: data.time_range_field,
       bucket,
       timeFrom: window.timestampFrom,
@@ -214,7 +214,14 @@ export class OrdersService {
   }): Promise<ShopeeOrderListResult> {
     const { signedUrl, data: orderListData, window, cursor, pageSize } = data;
 
-    const url = `${signedUrl}&page_size=${pageSize}&time_range_field=${orderListData.time_range_field}&time_from=${window.timestampFrom}&time_to=${window.timestampTo}&order_status=${orderListData.order_status}&cursor=${cursor ? encodeURIComponent(cursor) : ''}`;
+    // No modo "Meus pedidos" a Shopee recebe somente os parâmetros obrigatórios
+    // (time_range_field, time_from, time_to e page_size) mais os parâmetros comuns
+    // de autenticação já presentes na signedUrl. O cursor só entra a partir da
+    // segunda página, quando necessário para a paginação.
+    const baseUrl = `${signedUrl}&page_size=${pageSize}&time_range_field=${orderListData.time_range_field}&time_from=${window.timestampFrom}&time_to=${window.timestampTo}`;
+    const url = orderListData.my_orders
+      ? `${baseUrl}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+      : `${baseUrl}&order_status=${orderListData.order_status}&cursor=${cursor ? encodeURIComponent(cursor) : ''}`;
 
     const encodeUrl = encodeURI(url);
 
