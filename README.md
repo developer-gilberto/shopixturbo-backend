@@ -504,7 +504,7 @@ pnpm run build && pnpm run products:full-sync:prod
 **Parâmetros de consulta:**
 
 - `GET /orders/list/:shop_id`: `offset`, `page_size` (`1` a `100`), `order_status` (opcional quando `my_orders=true`), `time_range_field` (`create_time` ou `update_time`), `interval_days` (`1` a `30`), `my_orders` (opcional, booleano) e `cursor` opcional (valor de `next_cursor` da resposta anterior).
-  - Com `my_orders=true` (filtro "Meus pedidos"), a consulta à `v2.order.get_order_list` da Shopee envia somente os parâmetros obrigatórios (`time_range_field`, `time_from`, `time_to` e `page_size`), além dos parâmetros comuns de autenticação. `order_status`, `response_optional_fields` e `request_order_status_pending` não são enviados; `cursor` só é enviado a partir da segunda página para paginação.
+  - Com `my_orders=true` (filtro "Meus pedidos"), a consulta à `v2.order.get_order_list` da Shopee envia somente os parâmetros obrigatórios (`time_range_field`, `time_from`, `time_to` e `page_size`), além dos parâmetros comuns de autenticação. `order_status`, `response_optional_fields` e `request_order_status_pending` não são enviados; `cursor` só é enviado a partir da segunda página para paginação. O relatório resultante representa o **total de pedidos pagos no período** (incluindo cancelados ou devolvidos/reembolsados): pedidos sem registro de escrow (não pagos, como `UNPAID`) são excluídos da lista e dos totais.
   - `interval_days=1` ("hoje") considera o período **de 00:00 ao início do dia seguinte no fuso `America/Sao_Paulo`** (dia inteiro), critério usado pela Shopee para contar pedidos aprovados em um dia. Para os demais valores, a janela é rolante (últimas N × 24h).
   - A API da Shopee limita cada consulta a 15 dias. Quando `interval_days` é maior que 15, o backend divide o período em janelas de até 15 dias e faz uma requisição à Shopee para cada janela, combinando os resultados em uma única resposta paginada.
   - O `cursor` retornado nesses casos é composto e deve ser reenviado sem alterações, pois ele guarda a posição de paginação de cada janela.
@@ -521,7 +521,7 @@ pnpm run build && pnpm run products:full-sync:prod
 **Parâmetros de consulta:**
 
 - `GET /report/orders/:shop_id`: aceita os mesmos filtros de `/orders/list` (`offset`, `page_size`, `order_status`, `time_range_field`, `interval_days` de `1` a `30`, `my_orders`, `cursor`). A resposta inclui `orders`, `summary` e `pagination` com `more` e `next_cursor`. O frontend envia `time_range_field=create_time` e `my_orders=true` no filtro "Meus pedidos" (sem `order_status`).
-- `GET /report/orders/totals/:shop_id`: aceita `order_status`, `time_range_field` e `interval_days`. Percorre todas as páginas (até 5.000 pedidos; acima disso retorna 400) e busca o escrow em lotes de 50 pedidos. Os totais não dependem da página exibida.
+- `GET /report/orders/totals/:shop_id`: aceita `order_status` (ou `my_orders=true`), `time_range_field` e `interval_days`. Percorre todas as páginas (até 5.000 pedidos; acima disso retorna 400) e busca o escrow em lotes de 50 pedidos. Os totais não dependem da página exibida; com `my_orders=true`, `summary.total_orders` é o total de pedidos pagos no período (incluindo cancelados e devolvidos/reembolsados).
 - `GET /report/orders/payment/escrow_detail_batch/:shop_id`: `order_sn` como lista separada por vírgula.
 
 O relatório de custos e lucros (`GET /report/orders/:shop_id`) entrega, por pedido e por item:

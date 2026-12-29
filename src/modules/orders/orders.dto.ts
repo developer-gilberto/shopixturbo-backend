@@ -52,7 +52,7 @@ export class OrdersListDTO {
   @ApiPropertyOptional({
     example: true,
     description:
-      'Modo "Meus pedidos": lista todos os pedidos da loja sem filtro de status, enviando à Shopee somente os parâmetros obrigatórios (time_range_field, time_from, time_to e page_size) na primeira página.',
+      'Modo "Meus pedidos": total de pedidos pagos no período (incluindo cancelados ou devolvidos/reembolsados), sem filtro de status na Shopee e enviando somente os parâmetros obrigatórios (time_range_field, time_from, time_to e page_size) na primeira página. Pedidos sem escrow (não pagos) são excluídos do relatório.',
   })
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : value === true || value === 'true'))

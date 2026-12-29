@@ -425,6 +425,77 @@ describe('OrdersReportService', () => {
       );
     });
 
+    describe('modo "Meus pedidos" (my_orders)', () => {
+      const myOrdersData = {
+        ...getOrderListData,
+        order_status: undefined,
+        my_orders: true,
+      };
+
+      it('lista apenas pedidos pagos (com escrow), incluindo cancelados e devolvidos/reembolsados', async () => {
+        ordersService.getOrderList.mockResolvedValue({
+          more: true,
+          next_cursor: '3',
+          order_list: [
+            { order_sn: 'UNPAID-1', order_status: OrderStatus.UNPAID },
+            { order_sn: 'CANCELLED-1', order_status: OrderStatus.CANCELLED },
+            { order_sn: escrowDetail.order_sn, order_status: OrderStatus.COMPLETED },
+          ],
+        } as never);
+        productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+        mockFetchOk({
+          response: [{ escrow_detail: { ...escrowDetail, order_sn: 'CANCELLED-1' } }, { escrow_detail: escrowDetail }],
+        });
+
+        const result = await service.getOrdersReport(myOrdersData);
+
+        expect(result.orders.map((order) => order.order_sn)).toEqual(['CANCELLED-1', escrowDetail.order_sn]);
+        expect(result.summary.total_orders).toBe(2);
+        expect(result.pagination).toEqual({ more: true, next_cursor: '3' });
+      });
+
+      it('mantém a paginação quando a página só contém pedidos não pagos', async () => {
+        ordersService.getOrderList.mockResolvedValue({
+          more: true,
+          next_cursor: '20',
+          order_list: [{ order_sn: 'UNPAID-1', order_status: OrderStatus.UNPAID }],
+        } as never);
+        productsService.getEspecificProductsByIds.mockResolvedValue([] as never);
+        mockFetchOk({ response: [] });
+
+        const result = await service.getOrdersReport(myOrdersData);
+
+        expect(result.orders).toEqual([]);
+        expect(result.summary.total_orders).toBe(0);
+        expect(result.pagination).toEqual({ more: true, next_cursor: '20' });
+      });
+
+      it('conta somente pedidos pagos nos totais do período', async () => {
+        ordersService.getOrderList.mockResolvedValueOnce({
+          order_list: [{ order_sn: 'UNPAID-1' }, { order_sn: 'CANCELLED-1' }, { order_sn: escrowDetail.order_sn }],
+          more: false,
+          next_cursor: null,
+        } as never);
+        productsService.getEspecificProductsByIds.mockResolvedValue(products as never);
+        jest.spyOn(global, 'fetch').mockImplementation(
+          async () =>
+            ({
+              ok: true,
+              json: async () => ({
+                response: [
+                  { escrow_detail: { ...escrowDetail, order_sn: 'CANCELLED-1' } },
+                  { escrow_detail: escrowDetail },
+                ],
+              }),
+            }) as Response,
+        );
+
+        const result = await service.getOrdersTotals(myOrdersData);
+
+        expect(result.summary.total_orders).toBe(2);
+      });
+    });
+
     it('propaga HttpException quando a API de escrow retorna erro HTTP', async () => {
       ordersService.getOrderList.mockResolvedValue(ordersList as never);
       mockFetchFail(500, 'Internal Server Error');

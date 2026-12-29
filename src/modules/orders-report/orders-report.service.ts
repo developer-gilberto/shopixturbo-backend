@@ -84,7 +84,10 @@ export class OrdersReportService {
       this.getOrderDetailsInfo(data, ordersIdList),
     ]);
 
-    if (!escrowDetails.length) {
+    // No modo "Meus pedidos" a listagem da Shopee traz todos os status,
+    // inclusive UNPAID. A ausência de escrow indica pedido não pago, então
+    // essa página pode ficar vazia sem erro (a paginação continua disponível).
+    if (!escrowDetails.length && !data.my_orders) {
       throw new NotFoundException('Detalhes do pagamento dos pedidos não encontrados');
     }
 
@@ -101,14 +104,21 @@ export class OrdersReportService {
 
     const orderResultMap = new Map(orderResults.map((result) => [result.orderSn, result]));
 
-    const reportOrders: OrderReportItemDTO[] = ordersList.order_list.map((order) => {
+    const reportOrders: OrderReportItemDTO[] = [];
+
+    for (const order of ordersList.order_list) {
       const result = orderResultMap.get(order.order_sn);
 
       if (!result) {
+        // Pedido sem escrow não foi pago (ex.: UNPAID); no modo "Meus pedidos"
+        // ele é ignorado, mas os cancelados/devolvidos/reembolsados pagos
+        // permanecem pois têm escrow.
+        if (data.my_orders) continue;
+
         throw new NotFoundException(`Detalhes de pagamento não encontrados para o pedido ${order.order_sn}`);
       }
 
-      return {
+      reportOrders.push({
         order_sn: order.order_sn,
         create_time: orderDetailsInfoByOrderSn.get(order.order_sn)?.createTime ?? null,
         shipping_carrier: orderDetailsInfoByOrderSn.get(order.order_sn)?.shippingCarrier ?? null,
@@ -140,8 +150,8 @@ export class OrdersReportService {
           net_profit: item.netProfitCents !== null ? this.calculator.fromCents(item.netProfitCents) : null,
           is_matched_to_product: item.isMatchedToProduct,
         })),
-      };
-    });
+      });
+    }
 
     return {
       orders: reportOrders,
