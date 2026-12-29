@@ -30,7 +30,12 @@ interface OrderDetailsInfo {
   createTime: number | null;
   shippingCarrier: string | null;
   logisticsChannelId: number | null;
+  orderStatus: string | null;
+  cancelBy: string | null;
+  cancelReason: string | null;
 }
+
+const CANCELLED_OR_RETURNED_STATUSES = new Set(['CANCELLED', 'IN_CANCEL', 'TO_RETURN', 'RETURNED']);
 
 @Injectable()
 export class OrdersReportService {
@@ -67,6 +72,21 @@ export class OrdersReportService {
     return this.cacheService.getOrSet(cacheKey, cache.ordersReportTTL, () => this.buildOrdersReport(data));
   }
 
+  /**
+   * No filtro "Pagamento aprovado" (my_orders), entram apenas pedidos pagos
+   * que não foram cancelados nem devolvidos/reembolsados.
+   */
+  private isCancelledOrReturnedOrder(details: OrderDetailsInfo | undefined, escrow: OrderEscrowDetail): boolean {
+    if (escrow.return_order_sn_list?.length) return true;
+    if (!details) return false;
+
+    if (details.orderStatus && CANCELLED_OR_RETURNED_STATUSES.has(details.orderStatus.toUpperCase())) {
+      return true;
+    }
+
+    return Boolean(details.cancelBy || details.cancelReason);
+  }
+
   private async buildOrdersReport(data: GetOrderList): Promise<OrdersReportResponseDTO> {
     const ordersList = await this.ordersService.getOrderList(data);
 
@@ -91,15 +111,21 @@ export class OrdersReportService {
       throw new NotFoundException('Detalhes do pagamento dos pedidos não encontrados');
     }
 
+    const approvedEscrowDetails = data.my_orders
+      ? escrowDetails.filter(
+          (escrow) => !this.isCancelledOrReturnedOrder(orderDetailsInfoByOrderSn.get(escrow.order_sn), escrow),
+        )
+      : escrowDetails;
+
     const uniqueProductIds = [
       ...new Set<string>(
-        escrowDetails.flatMap((detail) => detail.order_income.items.map((item) => String(item.item_id))),
+        approvedEscrowDetails.flatMap((detail) => detail.order_income.items.map((item) => String(item.item_id))),
       ),
     ];
 
     const products = await this.productsService.getEspecificProductsByIds(data.userId, data.shopId, uniqueProductIds);
 
-    const orderResults = this.calculator.calculateOrdersFromEscrow(escrowDetails, products);
+    const orderResults = this.calculator.calculateOrdersFromEscrow(approvedEscrowDetails, products);
     const summary = this.calculator.calculateSummary(orderResults);
 
     const orderResultMap = new Map(orderResults.map((result) => [result.orderSn, result]));
@@ -218,10 +244,16 @@ export class OrdersReportService {
         .map((pkg) => pkg.logistics_channel_id)
         .filter((channelId): channelId is number => typeof channelId === 'number')[0] ?? null;
 
+    const nonEmptyString = (value: unknown): string | null =>
+      typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+
     return {
       createTime: typeof detail.create_time === 'number' ? detail.create_time : null,
       shippingCarrier: uniqueCarriers.length > 0 ? uniqueCarriers.join(' / ') : null,
       logisticsChannelId,
+      orderStatus: nonEmptyString(detail.order_status),
+      cancelBy: nonEmptyString(detail.cancel_by),
+      cancelReason: nonEmptyString(detail.cancel_reason),
     };
   }
 
@@ -245,11 +277,18 @@ export class OrdersReportService {
   private async buildOrdersTotals(data: GetOrderList): Promise<OrdersTotalsResponseDTO> {
     const orderSns = await this.fetchAllOrderSns(data);
 
-    const escrowDetails = await this.getEscrowDetailsBatch({
+    let escrowDetails = await this.getEscrowDetailsBatch({
       userId: data.userId,
       shopId: data.shopId,
       order_ids: orderSns,
     });
+
+    if (data.my_orders) {
+      const orderDetailsInfoByOrderSn = await this.getOrderDetailsInfo(data, orderSns);
+      escrowDetails = escrowDetails.filter(
+        (escrow) => !this.isCancelledOrReturnedOrder(orderDetailsInfoByOrderSn.get(escrow.order_sn), escrow),
+      );
+    }
 
     const uniqueProductIds = [
       ...new Set<string>(
